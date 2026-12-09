@@ -66,7 +66,6 @@ export function SharedTryoutClient({ recentShared }: SharedTryoutClientProps) {
 
       setSearchResult(data as SharedTryoutPreview);
       setSearchError(null);
-      router.refresh();
     } catch {
       setSearchResult(null);
       setSearchError('Terjadi kesalahan jaringan. Periksa koneksimu dan coba lagi.');

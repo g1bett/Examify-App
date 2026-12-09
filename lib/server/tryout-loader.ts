@@ -1,4 +1,5 @@
 import { createClient } from '@/utils/supabase/server';
+import { getCachedUser } from '@/lib/server/auth';
 import { UUID_REGEX } from '@/lib/server/http';
 import type { Tryout } from '@/types/examify';
 
@@ -14,10 +15,7 @@ export interface AccessibleTryoutResult {
 export async function loadAccessibleTryout(
   tryoutId: string
 ): Promise<{ userId: string | null; data: AccessibleTryoutResult | null }> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
 
   if (!user) {
     return { userId: null, data: null };
@@ -26,6 +24,8 @@ export async function loadAccessibleTryout(
   if (!UUID_REGEX.test(tryoutId)) {
     return { userId: user.id, data: null };
   }
+
+  const supabase = await createClient();
 
   const { data: tryout, error } = await supabase
     .from('tryouts')
