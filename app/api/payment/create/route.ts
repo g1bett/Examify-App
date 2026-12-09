@@ -1,0 +1,158 @@
+import { randomBytes } from 'crypto';
+import { NextResponse, type NextRequest } from 'next/server';
+import type { QuotaPackageType } from '@/types/examify';
+import { createAdminClient } from '@/utils/supabase/admin';
+import {
+  getAuthenticatedUser,
+  isRecord,
+  jsonError,
+  readJsonBody,
+} from '@/lib/server/http';
+import { ensureUserProfile } from '@/lib/server/profile';
+
+export const runtime = 'nodejs';
+
+interface ServerQuotaPackage {
+  quota: number;
+  amount: number;
+  label: string;
+}
+
+// Strict server-side pricing table — never trust client-supplied prices.
+const SERVER_PACKAGES: Record<QuotaPackageType, ServerQuotaPackage> = {
+  '1_quota': { quota: 1, amount: 4000, label: '1 Kuota Examify' },
+  '10_quota': { quota: 10, amount: 25000, label: '10 Kuota Examify' },
+  '20_quota': { quota: 20, amount: 40000, label: '20 Kuota Examify' },
+};
+
+function isQuotaPackageType(value: unknown): value is QuotaPackageType {
+  return typeof value === 'string' && value in SERVER_PACKAGES;
+}
+
+function getMidtransSnapUrl(): string {
+  const isProd = process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true';
+  return isProd
+    ? 'https://app.midtrans.com/snap/v1/transactions'
+    : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
+}
+
+export async function POST(request: NextRequest) {
+  // 1. Auth
+  const user = await getAuthenticatedUser();
+  if (!user) {
+    return jsonError('Sesi tidak valid. Silakan login kembali.', 401);
+  }
+
+  // 2. Validate packageType
+  const body = await readJsonBody(request);
+  const packageType = isRecord(body) ? body.packageType : null;
+  if (!isQuotaPackageType(packageType)) {
+    return jsonError('Paket kuota tidak valid.', 400);
+  }
+
+  const serverKey = process.env.MIDTRANS_SERVER_KEY;
+  if (!serverKey) {
+    console.error('[payment/create] Missing MIDTRANS_SERVER_KEY');
+    return jsonError(
+      'Konfigurasi pembayaran belum lengkap di server. Hubungi administrator.',
+      500
+    );
+  }
+
+  const pkg = SERVER_PACKAGES[packageType];
+  const randomSuffix = randomBytes(2).toString('hex').toUpperCase();
+  const orderId = `EXAMIFY-${user.id.slice(0, 6).toUpperCase()}-${Date.now()}-${randomSuffix}`;
+
+  const admin = createAdminClient();
+
+  // 3. Ensure profile exists & read customer details
+  const { profile, error: profileError } = await ensureUserProfile(admin, user);
+  if (profileError || !profile) {
+    return jsonError(profileError || 'Profil pengguna tidak ditemukan.', 500);
+  }
+
+  const customerEmail = profile.email || user.email || 'user@examify.id';
+  const customerName =
+    profile.full_name?.trim() || customerEmail.split('@')[0] || 'Pengguna Examify';
+
+  // 4. Insert pending transaction record
+  const { error: insertError } = await admin.from('transactions').insert({
+    order_id: orderId,
+    user_id: user.id,
+    quota_amount: pkg.quota,
+    gross_amount: pkg.amount,
+    status: 'pending',
+  });
+
+  if (insertError) {
+    console.error('[payment/create] insert transaction failed:', insertError);
+    return jsonError('Gagal membuat catatan transaksi.', 500);
+  }
+
+  // 5. Call Midtrans Snap API
+  const authHeader = Buffer.from(`${serverKey}:`).toString('base64');
+
+  try {
+    const midtransRes = await fetch(getMidtransSnapUrl(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Basic ${authHeader}`,
+      },
+      body: JSON.stringify({
+        transaction_details: {
+          order_id: orderId,
+          gross_amount: pkg.amount,
+        },
+        item_details: [
+          {
+            id: packageType,
+            price: pkg.amount,
+            quantity: 1,
+            name: pkg.label,
+          },
+        ],
+        customer_details: {
+          first_name: customerName.slice(0, 50),
+          email: customerEmail,
+        },
+      }),
+    });
+
+    const midtransData = await midtransRes.json().catch(() => null);
+
+    if (!midtransRes.ok || !midtransData?.token) {
+      console.error('[payment/create] Midtrans error:', midtransRes.status, midtransData);
+      await admin
+        .from('transactions')
+        .update({ status: 'failed' })
+        .eq('order_id', orderId);
+
+      return jsonError(
+        'Gagal terhubung ke gateway pembayaran Midtrans. Periksa konfigurasi atau coba lagi.',
+        502
+      );
+    }
+
+    return NextResponse.json({
+      token: midtransData.token as string,
+      redirectUrl:
+        typeof midtransData.redirect_url === 'string'
+          ? midtransData.redirect_url
+          : null,
+      orderId,
+    });
+  } catch (error) {
+    console.error('[payment/create] Midtrans request failed:', error);
+    await admin
+      .from('transactions')
+      .update({ status: 'failed' })
+      .eq('order_id', orderId);
+
+    return jsonError(
+      'Terjadi kesalahan jaringan saat menghubungi Midtrans.',
+      502
+    );
+  }
+}

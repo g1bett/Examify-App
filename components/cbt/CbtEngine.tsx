@@ -1,0 +1,784 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  AlertCircle,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  EyeOff,
+  Flag,
+  Loader2,
+  RotateCcw,
+  Square,
+} from 'lucide-react';
+import type {
+  GradeResponse,
+  Question,
+  QuestionType,
+  Tryout,
+  UserAnswer,
+} from '@/types/examify';
+import { LatexText } from '@/components/LatexText';
+import {
+  AnswerComparisonBox,
+  formatAnswerDisplay,
+} from './AnswerComparisonBox';
+
+interface CbtEngineProps {
+  tryout: Tryout;
+  mode: 'practice' | 'exam';
+  durationMinutes?: number;
+  isOwner: boolean;
+}
+
+const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E'] as const;
+
+function formatTimer(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  if (hours > 0) {
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(
+      2,
+      '0'
+    )}:${String(seconds).padStart(2, '0')}`;
+  }
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(
+    2,
+    '0'
+  )}`;
+}
+
+function getQuestionTypeBadge(type: QuestionType): string {
+  if (type === 'single_choice') return 'Pilihan Ganda';
+  if (type === 'multiple_choice') return 'Pilih Lebih dari 1';
+  return 'Isian Singkat';
+}
+
+function isQuestionAnswered(answer: UserAnswer | undefined): boolean {
+  if (!answer) return false;
+  if (Array.isArray(answer)) return answer.length > 0;
+  return answer.trim().length > 0;
+}
+
+export function CbtEngine({
+  tryout,
+  mode,
+  durationMinutes = 15,
+  isOwner,
+}: CbtEngineProps) {
+  const router = useRouter();
+  const backHref = isOwner ? '/dashboard/my-tryout' : '/dashboard/shared';
+
+  const questions: Question[] = Array.isArray(tryout.questions)
+    ? tryout.questions
+    : [];
+
+  const safeDuration = Math.max(
+    1,
+    Math.min(240, Number.isFinite(durationMinutes) ? Math.round(durationMinutes) : 15)
+  );
+
+  const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [userAnswers, setUserAnswers] = useState<Record<number, UserAnswer>>({});
+  const [flaggedQuestions, setFlaggedQuestions] = useState<
+    Record<number, boolean>
+  >({});
+  const [revealedSolutions, setRevealedSolutions] = useState<
+    Record<number, boolean>
+  >({});
+
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(safeDuration * 60);
+  const [showConfirmFinish, setShowConfirmFinish] = useState(false);
+  const [isGrading, setIsGrading] = useState(false);
+  const [gradeError, setGradeError] = useState<string | null>(null);
+  const [examResult, setExamResult] = useState<GradeResponse | null>(null);
+
+  const hasSubmittedRef = useRef(false);
+  const submitExamRef = useRef<() => Promise<void>>(async () => {});
+
+  const handleSubmitExam = useCallback(async () => {
+    if (hasSubmittedRef.current || isGrading) return;
+    hasSubmittedRef.current = true;
+    setShowConfirmFinish(false);
+    setGradeError(null);
+    setIsGrading(true);
+
+    try {
+      const res = await fetch('/api/tryout/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tryoutId: tryout.id,
+          userAnswers,
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || !data || typeof data.scorePercentage !== 'number') {
+        hasSubmittedRef.current = false;
+        setGradeError(
+          data?.error || 'Gagal mengevaluasi jawaban. Silakan coba kirim ulang.'
+        );
+        return;
+      }
+
+      setExamResult(data as GradeResponse);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      hasSubmittedRef.current = false;
+      setGradeError(
+        'Terjadi kesalahan jaringan saat mengirim jawaban. Silakan coba kirim ulang.'
+      );
+    } finally {
+      setIsGrading(false);
+    }
+  }, [isGrading, tryout.id, userAnswers]);
+
+  useEffect(() => {
+    submitExamRef.current = handleSubmitExam;
+  }, [handleSubmitExam]);
+
+  // Live countdown timer for Mode Ujian (auto-submits at 00:00)
+  useEffect(() => {
+    if (mode !== 'exam' || examResult || isGrading || questions.length === 0) {
+      return;
+    }
+
+    if (timeLeftSeconds <= 0) {
+      void submitExamRef.current();
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setTimeLeftSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [mode, timeLeftSeconds, examResult, isGrading, questions.length]);
+
+  const handleAnswerChange = (question: Question, value: string) => {
+    if (question.type === 'multiple_choice') {
+      setUserAnswers((prev) => {
+        const current = prev[question.number];
+        const currentArr = Array.isArray(current) ? current : [];
+        const updated = currentArr.includes(value)
+          ? currentArr.filter((v) => v !== value)
+          : [...currentArr, value].sort();
+        return { ...prev, [question.number]: updated };
+      });
+    } else {
+      setUserAnswers((prev) => ({ ...prev, [question.number]: value }));
+    }
+  };
+
+  const handleRetakeExam = () => {
+    hasSubmittedRef.current = false;
+    setExamResult(null);
+    setGradeError(null);
+    setUserAnswers({});
+    setFlaggedQuestions({});
+    setCurrentQIndex(0);
+    setTimeLeftSeconds(safeDuration * 60);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackToDashboard = () => {
+    router.push(backHref);
+    router.refresh();
+  };
+
+  const answeredCount = questions.filter((q) =>
+    isQuestionAnswered(userAnswers[q.number])
+  ).length;
+  const flaggedCount = questions.filter((q) => flaggedQuestions[q.number]).length;
+  const currentQ = questions[currentQIndex];
+
+  if (questions.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 max-w-md w-full text-center space-y-4">
+          <h1 className="text-base font-semibold text-slate-900">
+            Paket tryout ini belum memiliki soal
+          </h1>
+          <button
+            type="button"
+            onClick={handleBackToDashboard}
+            className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl transition cursor-pointer"
+          >
+            Kembali ke Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const questionByNumber = new Map<number, Question>(
+    questions.map((q) => [q.number, q])
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] flex flex-col">
+      {/* Top CBT Header */}
+      <header className="bg-white border-b border-slate-200/70 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={handleBackToDashboard}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition shrink-0 cursor-pointer"
+            title="Kembali ke Dashboard"
+            aria-label="Kembali ke Dashboard"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-sm font-semibold text-slate-900 truncate">
+              {tryout.title}
+            </h1>
+            <span
+              className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
+                mode === 'exam'
+                  ? 'bg-amber-50 text-amber-700 border border-amber-200/70'
+                  : 'bg-blue-50 text-[#2563EB] border border-blue-200/70'
+              }`}
+            >
+              {mode === 'exam' ? 'Mode Ujian' : 'Mode Latihan'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          {mode === 'exam' && !examResult && (
+            <div
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold font-mono border ${
+                timeLeftSeconds < 60
+                  ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
+                  : 'bg-slate-50 text-slate-700 border-slate-200/80'
+              }`}
+              aria-label="Sisa waktu ujian"
+            >
+              <Clock
+                className={`w-3.5 h-3.5 ${
+                  timeLeftSeconds < 60 ? 'text-red-600' : 'text-[#2563EB]'
+                }`}
+              />
+              <span>{formatTimer(timeLeftSeconds)}</span>
+            </div>
+          )}
+
+          {!examResult ? (
+            <button
+              type="button"
+              onClick={() =>
+                mode === 'exam'
+                  ? setShowConfirmFinish(true)
+                  : handleBackToDashboard()
+              }
+              disabled={isGrading}
+              className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
+            >
+              {isGrading
+                ? 'Mengoreksi AI...'
+                : mode === 'exam'
+                  ? 'Selesai Ujian'
+                  : 'Selesai Latihan'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleBackToDashboard}
+              className="px-4 py-1.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition cursor-pointer"
+            >
+              {isOwner ? 'Kembali ke My Tryout' : 'Kembali ke Shared Tryout'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Grading Loading State */}
+      {isGrading && (
+        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+          <Loader2 className="w-9 h-9 text-[#2563EB] animate-spin mb-3" />
+          <p className="text-sm font-semibold text-slate-800">
+            AI sedang mengevaluasi jawabanmu...
+          </p>
+          <p className="text-xs text-slate-400 mt-1">
+            Menyimpan skor ke riwayat dan menyiapkan pembahasan lengkap.
+          </p>
+        </div>
+      )}
+
+      {/* Exam Result & Review Screen */}
+      {!isGrading && examResult && (
+        <main className="max-w-3xl w-full mx-auto p-4 sm:p-6 space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 rounded-full">
+                Tersimpan ke Riwayat Nilai
+              </span>
+              <h2 className="text-xl font-bold text-slate-900 mt-2">
+                {tryout.title}
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Kamu menjawab benar{' '}
+                <strong className="text-slate-800">
+                  {examResult.correctCount}
+                </strong>{' '}
+                dari{' '}
+                <strong className="text-slate-800">
+                  {examResult.totalQuestions}
+                </strong>{' '}
+                soal.
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRetakeExam}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Ulangi Ujian</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBackToDashboard}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white transition cursor-pointer"
+                >
+                  <span>Kembali ke Dashboard</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="text-center bg-blue-50/80 border border-blue-100 px-6 py-4 rounded-2xl shrink-0">
+              <div className="text-3xl font-bold text-[#2563EB]">
+                {examResult.scorePercentage}%
+              </div>
+              <div className="text-[11px] font-medium text-slate-500 mt-0.5">
+                Skor Akhir
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold text-slate-800">
+              Tinjauan Jawaban &amp; Pembahasan
+            </h3>
+
+            {examResult.gradedDetails.map((detail) => {
+              const question = questionByNumber.get(detail.number);
+              if (!question) return null;
+              const userAnsDisplay = formatAnswerDisplay(detail.userAnswer);
+
+              return (
+                <div
+                  key={question.number}
+                  className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-5"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-lg">
+                        Soal {question.number}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {getQuestionTypeBadge(question.type)}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                        detail.isCorrect
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                          : 'bg-red-50 text-red-600 border border-red-200/70'
+                      }`}
+                    >
+                      {detail.isCorrect ? 'Benar' : 'Kurang Tepat'}
+                    </span>
+                  </div>
+
+                  <div className="text-sm text-slate-800 leading-relaxed mb-3 whitespace-pre-line">
+                    <LatexText text={question.question_text} />
+                  </div>
+
+                  <div className="text-xs bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/60 inline-block">
+                    <span className="text-slate-500">Jawabanmu: </span>
+                    <span className="font-semibold text-slate-900">
+                      {userAnsDisplay ? (
+                        <LatexText text={userAnsDisplay} />
+                      ) : (
+                        'Tidak dijawab'
+                      )}
+                    </span>
+                  </div>
+
+                  <AnswerComparisonBox question={question} />
+                </div>
+              );
+            })}
+          </div>
+        </main>
+      )}
+
+      {/* Active CBT Session */}
+      {!isGrading && !examResult && currentQ && (
+        <main className="max-w-5xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-4">
+          {gradeError && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200/80 text-red-700 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{gradeError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSubmitExam()}
+                className="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg transition shrink-0 cursor-pointer"
+              >
+                Coba Kirim Ulang
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Main Left Question Panel */}
+            <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/70 shadow-sm p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold bg-blue-50 text-[#2563EB] px-3 py-1 rounded-lg">
+                    Soal No. {currentQ.number}
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+                    {getQuestionTypeBadge(currentQ.type)}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFlaggedQuestions((prev) => ({
+                      ...prev,
+                      [currentQ.number]: !prev[currentQ.number],
+                    }))
+                  }
+                  className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                    flaggedQuestions[currentQ.number]
+                      ? 'bg-amber-50 text-amber-700 border-amber-300'
+                      : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  <span>Ragu-ragu</span>
+                </button>
+              </div>
+
+              {/* Question Text */}
+              <div className="text-sm sm:text-[15px] text-slate-800 leading-relaxed mb-6 whitespace-pre-line">
+                <LatexText text={currentQ.question_text} />
+              </div>
+
+              {/* Type 1: Single Choice */}
+              {currentQ.type === 'single_choice' && currentQ.options && (
+                <div className="space-y-2.5">
+                  {OPTION_KEYS.map((key) => {
+                    const label = currentQ.options?.[key];
+                    if (!label) return null;
+                    const isSelected = userAnswers[currentQ.number] === key;
+
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleAnswerChange(currentQ, key)}
+                        className={`w-full text-left p-3.5 rounded-xl border text-sm flex items-start gap-3 transition cursor-pointer ${
+                          isSelected
+                            ? 'border-[#2563EB] bg-blue-50/50 text-slate-900 font-medium'
+                            : 'border-slate-200/80 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${
+                            isSelected
+                              ? 'bg-[#2563EB] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {key}
+                        </span>
+                        <span className="pt-0.5 leading-relaxed">
+                          <LatexText text={label} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Type 2: Multiple Choice */}
+              {currentQ.type === 'multiple_choice' && currentQ.options && (
+                <div className="space-y-2.5">
+                  <p className="text-xs text-slate-400 mb-2">
+                    *Kamu dapat memilih lebih dari satu jawaban yang benar
+                  </p>
+                  {OPTION_KEYS.map((key) => {
+                    const label = currentQ.options?.[key];
+                    if (!label) return null;
+                    const rawSelected = userAnswers[currentQ.number];
+                    const selectedList = Array.isArray(rawSelected)
+                      ? rawSelected
+                      : [];
+                    const isChecked = selectedList.includes(key);
+
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleAnswerChange(currentQ, key)}
+                        className={`w-full text-left p-3.5 rounded-xl border text-sm flex items-start gap-3 transition cursor-pointer ${
+                          isChecked
+                            ? 'border-[#2563EB] bg-blue-50/50 text-slate-900 font-medium'
+                            : 'border-slate-200/80 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
+                        }`}
+                      >
+                        <div className="pt-0.5 text-[#2563EB] shrink-0">
+                          {isChecked ? (
+                            <CheckSquare className="w-4 h-4" />
+                          ) : (
+                            <Square className="w-4 h-4 text-slate-400" />
+                          )}
+                        </div>
+                        <span className="font-semibold text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded shrink-0">
+                          {key}
+                        </span>
+                        <span className="pt-0.5 leading-relaxed">
+                          <LatexText text={label} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Type 3: Short Answer */}
+              {currentQ.type === 'short_answer' && (
+                <div>
+                  <label
+                    htmlFor={`short-answer-${currentQ.number}`}
+                    className="block text-xs font-medium text-slate-500 mb-2"
+                  >
+                    Ketik jawaban singkatmu di bawah ini:
+                  </label>
+                  <input
+                    id={`short-answer-${currentQ.number}`}
+                    type="text"
+                    placeholder="Tulis jawaban..."
+                    value={
+                      typeof userAnswers[currentQ.number] === 'string'
+                        ? (userAnswers[currentQ.number] as string)
+                        : ''
+                    }
+                    onChange={(e) => handleAnswerChange(currentQ, e.target.value)}
+                    className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+              )}
+
+              {/* Mode Latihan: Toggle Solution */}
+              {mode === 'practice' && (
+                <div className="mt-6 pt-4 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRevealedSolutions((prev) => ({
+                        ...prev,
+                        [currentQ.number]: !prev[currentQ.number],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition cursor-pointer"
+                  >
+                    {revealedSolutions[currentQ.number] ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>Sembunyikan Solusi</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5 text-[#2563EB]" />
+                        <span>Lihat Solusi</span>
+                      </>
+                    )}
+                  </button>
+
+                  {revealedSolutions[currentQ.number] && (
+                    <AnswerComparisonBox question={currentQ} />
+                  )}
+                </div>
+              )}
+
+              {/* Prev / Next Navigation */}
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={currentQIndex === 0}
+                  onClick={() => setCurrentQIndex((i) => Math.max(0, i - 1))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Sebelumnya</span>
+                </button>
+
+                {currentQIndex === questions.length - 1 && mode === 'exam' ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmFinish(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white shadow-sm transition cursor-pointer"
+                  >
+                    <span>Selesai Ujian</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={currentQIndex === questions.length - 1}
+                    onClick={() =>
+                      setCurrentQIndex((i) =>
+                        Math.min(questions.length - 1, i + 1)
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <span>Selanjutnya</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Right Sidebar: Question Navigator */}
+            <aside className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/70 shadow-sm p-5 lg:sticky lg:top-20">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                  Navigasi Soal
+                </h3>
+                <span className="text-[11px] font-medium text-slate-500">
+                  {answeredCount}/{questions.length} terjawab
+                </span>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2">
+                {questions.map((q, idx) => {
+                  const isAnswered = isQuestionAnswered(userAnswers[q.number]);
+                  const isFlagged = Boolean(flaggedQuestions[q.number]);
+                  const isCurrent = idx === currentQIndex;
+
+                  let btnStyle =
+                    'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100';
+                  if (isFlagged) {
+                    btnStyle = 'bg-amber-50 text-amber-700 border-amber-300';
+                  } else if (isAnswered) {
+                    btnStyle = 'bg-[#2563EB] text-white border-[#2563EB]';
+                  }
+
+                  return (
+                    <button
+                      key={q.number}
+                      type="button"
+                      onClick={() => setCurrentQIndex(idx)}
+                      className={`h-9 rounded-xl text-xs font-semibold border transition cursor-pointer ${btnStyle} ${
+                        isCurrent ? 'ring-2 ring-blue-300 ring-offset-1' : ''
+                      }`}
+                    >
+                      {q.number}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Status Legend */}
+              <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-slate-500">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-[#2563EB] inline-block" />
+                  <span>Terjawab</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300 inline-block" />
+                  <span>Ragu-ragu</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-slate-100 border border-slate-200 inline-block" />
+                  <span>Belum</span>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </main>
+      )}
+
+      {/* Exam Finish Confirmation Modal */}
+      {showConfirmFinish && mode === 'exam' && !examResult && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/35 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setShowConfirmFinish(false)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200/80 shadow-xl w-full max-w-sm p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Kumpulkan Jawaban Ujian?
+              </h2>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Jawabanmu akan langsung dikoreksi dan skor akhir akan disimpan ke riwayat nilai.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/70 p-3.5 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Soal terjawab</span>
+                <span className="font-semibold text-slate-800">
+                  {answeredCount} / {questions.length}
+                </span>
+              </div>
+              {questions.length - answeredCount > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Belum dijawab</span>
+                  <span className="font-semibold text-red-600">
+                    {questions.length - answeredCount} soal
+                  </span>
+                </div>
+              )}
+              {flaggedCount > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Ditandai Ragu-ragu</span>
+                  <span className="font-semibold text-amber-600">
+                    {flaggedCount} soal
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowConfirmFinish(false)}
+                className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+              >
+                Periksa Lagi
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSubmitExam()}
+                className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition cursor-pointer"
+              >
+                Ya, Kumpulkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
