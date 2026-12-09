@@ -31,7 +31,24 @@ export async function updateSession(request: NextRequest) {
 
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
+
+  // If the browser holds a stale/revoked refresh token, clear Supabase auth cookies
+  // so it stops spamming `refresh_token_not_found` on subsequent requests.
+  const isStaleRefreshToken =
+    authError?.code === 'refresh_token_not_found' ||
+    authError?.code === 'invalid_refresh_token';
+
+  const clearStaleAuthCookies = (response: NextResponse) => {
+    if (!isStaleRefreshToken) return response;
+    for (const cookie of request.cookies.getAll()) {
+      if (cookie.name.startsWith('sb-')) {
+        response.cookies.delete(cookie.name);
+      }
+    }
+    return response;
+  };
 
   const pathname = request.nextUrl.pathname;
   const isProtectedRoute =
@@ -42,7 +59,7 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.searchParams.set('next', pathname);
-    return NextResponse.redirect(url);
+    return clearStaleAuthCookies(NextResponse.redirect(url));
   }
 
   if (user && isAuthRoute) {
@@ -51,5 +68,5 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return supabaseResponse;
+  return clearStaleAuthCookies(supabaseResponse);
 }

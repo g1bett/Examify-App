@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { FileText, Plus } from 'lucide-react';
 import { formatDateId } from '@/lib/format';
 import type { Tryout, TryoutWithMeta } from '@/types/examify';
@@ -14,7 +13,6 @@ interface MyTryoutClientProps {
 }
 
 export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
-  const router = useRouter();
   const { credits, setCredits, refreshCredits, openTopUpModal, showToast } =
     useDashboard();
 
@@ -38,8 +36,10 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
     tryout: Tryout,
     remainingCredits: number | null
   ) => {
+    const { questions, ...rest } = tryout;
     const hydrated: TryoutWithMeta = {
-      ...tryout,
+      ...rest,
+      questionCount: Array.isArray(questions) ? questions.length : 0,
       sharedCount: 0,
       attempts: [],
     };
@@ -52,14 +52,12 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
     }
 
     showToast(`Tryout "${tryout.title}" berhasil dibuat! (-1 Kuota)`, 'success');
-    router.refresh();
   };
 
   const handleRenamed = (tryoutId: string, newTitle: string) => {
     setTryouts((prev) =>
       prev.map((t) => (t.id === tryoutId ? { ...t, title: newTitle } : t))
     );
-    router.refresh();
   };
 
   const handleExpandedShare = (
@@ -73,13 +71,11 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
       )
     );
     setCredits(remainingCredits);
-    router.refresh();
   };
 
   const handleDeleted = (tryoutId: string) => {
     setTryouts((prev) => prev.filter((t) => t.id !== tryoutId));
     setSelectedTryoutId(null);
-    router.refresh();
   };
 
   return (
@@ -125,9 +121,7 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {tryouts.map((item) => {
             const latestScore = item.attempts[0]?.score_percentage;
-            const questionCount = Array.isArray(item.questions)
-              ? item.questions.length
-              : 0;
+            const questionCount = item.questionCount;
 
             return (
               <button

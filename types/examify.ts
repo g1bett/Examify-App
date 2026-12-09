@@ -70,7 +70,8 @@ export interface Tryout {
   created_at: string;
 }
 
-export interface TryoutWithMeta extends Tryout {
+export interface TryoutWithMeta extends Omit<Tryout, 'questions'> {
+  questionCount: number;
   sharedCount: number;
   attempts: Attempt[];
 }

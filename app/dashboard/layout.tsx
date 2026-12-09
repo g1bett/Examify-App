@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/utils/supabase/server';
 import { createAdminClient } from '@/utils/supabase/admin';
+import { getCachedUser } from '@/lib/server/auth';
 import { ensureUserProfile } from '@/lib/server/profile';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
 import type { Profile } from '@/types/examify';
@@ -11,14 +12,13 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
 
   if (!user) {
     redirect('/login');
   }
+
+  const supabase = await createClient();
 
   let { data: profileData } = await supabase
     .from('profiles')

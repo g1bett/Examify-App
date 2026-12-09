@@ -70,9 +70,7 @@ export function TryoutDetailModal({
   if (!tryout) return null;
 
   const isShareFull = tryout.sharedCount >= tryout.max_shared_users;
-  const questionCount = Array.isArray(tryout.questions)
-    ? tryout.questions.length
-    : 0;
+  const questionCount = tryout.questionCount;
 
   const handleSaveRename = async () => {
     const trimmed = renameValue.trim();

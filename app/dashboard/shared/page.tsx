@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/utils/supabase/server';
+import { getCachedUser } from '@/lib/server/auth';
 import { SharedTryoutClient } from '@/components/dashboard/SharedTryoutClient';
 import type { Question } from '@/types/examify';
 
@@ -16,14 +17,13 @@ interface TryoutRow {
 }
 
 export default async function SharedTryoutPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
 
   if (!user) {
     redirect('/login');
   }
+
+  const supabase = await createClient();
 
   const { data: shareRows } = await supabase
     .from('tryout_shares')
