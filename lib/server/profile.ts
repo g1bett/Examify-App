@@ -12,7 +12,7 @@ export async function ensureUserProfile(
 ): Promise<{ profile: Profile | null; error: string | null }> {
   const { data: existing, error: selectError } = await admin
     .from('profiles')
-    .select('id, email, full_name, credits, created_at')
+    .select('*')
     .eq('id', user.id)
     .maybeSingle<Profile>();
 
@@ -31,7 +31,17 @@ export async function ensureUserProfile(
   }
 
   if (existing) {
-    return { profile: existing, error: null };
+    const metadataAvatar =
+      typeof user.user_metadata?.avatar_url === 'string'
+        ? user.user_metadata.avatar_url
+        : null;
+    return {
+      profile: {
+        ...existing,
+        avatar_url: existing.avatar_url ?? metadataAvatar,
+      },
+      error: null,
+    };
   }
 
   const fullName =
@@ -59,7 +69,7 @@ export async function ensureUserProfile(
 
   const { data: created, error: refetchError } = await admin
     .from('profiles')
-    .select('id, email, full_name, credits, created_at')
+    .select('*')
     .eq('id', user.id)
     .maybeSingle<Profile>();
 

@@ -7,6 +7,7 @@ import {
   Home,
   FileText,
   Users,
+  User,
   Sparkles,
   LogOut,
   Menu,
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { href: '/dashboard/home', label: 'Home', icon: Home },
   { href: '/dashboard/my-tryout', label: 'My Tryout', icon: FileText },
   { href: '/dashboard/shared', label: 'Shared Tryout', icon: Users },
+  { href: '/dashboard/profile', label: 'Profile', icon: User },
 ];
 
 export function DashboardShell({
@@ -39,6 +41,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const router = useRouter();
 
+  const [profile, setProfile] = useState<Profile>(initialProfile);
   const [credits, setCredits] = useState<number>(initialProfile.credits);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
@@ -51,6 +54,11 @@ export function DashboardShell({
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 3800);
   }, []);
+
+  useEffect(() => {
+    setProfile(initialProfile);
+    setCredits(initialProfile.credits);
+  }, [initialProfile]);
 
   useEffect(() => {
     return () => {
@@ -84,9 +92,16 @@ export function DashboardShell({
   };
 
   const displayName =
-    initialProfile.full_name?.trim() ||
-    initialProfile.email.split('@')[0] ||
+    profile.full_name?.trim() ||
+    profile.email.split('@')[0] ||
     'Pengguna';
+
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'U';
 
   const sidebarContent = (
     <div className="flex flex-col justify-between h-full">
@@ -156,15 +171,32 @@ export function DashboardShell({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-2 pt-1">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-800 truncate">
-              {displayName}
+        <div className="flex items-center justify-between gap-2 px-1.5 pt-1">
+          <Link
+            href="/dashboard/profile"
+            onClick={() => setIsMobileOpen(false)}
+            className="flex items-center gap-2.5 min-w-0 group"
+          >
+            {profile.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt={displayName}
+                className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-blue-50 text-[#1D63FF] border border-blue-100 flex items-center justify-center text-xs font-bold shrink-0">
+                {initials}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-800 group-hover:text-[#1D63FF] transition truncate">
+                {displayName}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {profile.email}
+              </div>
             </div>
-            <div className="text-[11px] text-slate-400 truncate">
-              {initialProfile.email}
-            </div>
-          </div>
+          </Link>
           <button
             type="button"
             onClick={handleLogout}
@@ -187,7 +219,8 @@ export function DashboardShell({
   return (
     <DashboardProvider
       value={{
-        profile: initialProfile,
+        profile,
+        setProfile,
         credits,
         setCredits,
         refreshCredits,

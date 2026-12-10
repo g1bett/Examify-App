@@ -22,7 +22,7 @@ export default async function DashboardLayout({
 
   let { data: profileData } = await supabase
     .from('profiles')
-    .select('id, email, full_name, credits, created_at')
+    .select('*')
     .eq('id', user.id)
     .maybeSingle<Profile>();
 
@@ -38,16 +38,27 @@ export default async function DashboardLayout({
     }
   }
 
-  const profile: Profile = profileData ?? {
-    id: user.id,
-    email: user.email ?? '',
-    full_name:
-      typeof user.user_metadata?.full_name === 'string'
-        ? user.user_metadata.full_name
-        : null,
-    credits: 2,
-    created_at: user.created_at,
-  };
+  const metadataAvatar =
+    typeof user.user_metadata?.avatar_url === 'string'
+      ? user.user_metadata.avatar_url
+      : null;
+
+  const profile: Profile = profileData
+    ? {
+        ...profileData,
+        avatar_url: profileData.avatar_url ?? metadataAvatar,
+      }
+    : {
+        id: user.id,
+        email: user.email ?? '',
+        full_name:
+          typeof user.user_metadata?.full_name === 'string'
+            ? user.user_metadata.full_name
+            : null,
+        avatar_url: metadataAvatar,
+        credits: 2,
+        created_at: user.created_at,
+      };
 
   return <DashboardShell initialProfile={profile}>{children}</DashboardShell>;
 }

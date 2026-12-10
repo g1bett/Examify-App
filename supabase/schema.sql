@@ -15,9 +15,13 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null,
   full_name text,
+  avatar_url text,
   credits integer not null default 2 check (credits >= 0),
   created_at timestamptz not null default now()
 );
+
+-- Ensure avatar_url exists on existing databases
+alter table public.profiles add column if not exists avatar_url text;
 
 -- Table 2: tryouts
 create table if not exists public.tryouts (

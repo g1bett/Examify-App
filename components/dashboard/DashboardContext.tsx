@@ -7,6 +7,7 @@ export type ToastType = 'info' | 'success' | 'error';
 
 interface DashboardContextValue {
   profile: Profile;
+  setProfile: React.Dispatch<React.SetStateAction<Profile>>;
   credits: number;
   setCredits: React.Dispatch<React.SetStateAction<number>>;
   refreshCredits: () => Promise<void>;
