@@ -1,16 +1,20 @@
 import { Type, type Schema } from '@google/genai';
 import type {
+  OptionKey,
+  PendingImageCrop,
   Question,
+  QuestionOptionImages,
   QuestionOptions,
   QuestionType,
+  SubQuestion,
   TryoutPayload,
 } from '@/types/examify';
 import { isRecord } from '@/lib/server/http';
 
 // ============================================================================
-// Gemini responseSchema — NO union types.
-// `file_answer` / `ai_answer` are split into *_single (STRING) and
-// *_multiple (ARRAY<STRING>) nullable fields, then normalized on the server.
+// Stage 1: Lightweight Question Extraction Schema (NO ai_answer / ai_explanation)
+// Includes optional image URLs (for DOCX) and bounding boxes (for PDF / Image)
+// for both question diagrams and option images.
 // ============================================================================
 
 const nullableString: Schema = { type: Type.STRING, nullable: true };
@@ -18,6 +22,73 @@ const nullableStringArray: Schema = {
   type: Type.ARRAY,
   items: { type: Type.STRING },
   nullable: true,
+};
+
+const nullableBboxSchema: Schema = {
+  type: Type.OBJECT,
+  nullable: true,
+  properties: {
+    page: {
+      type: Type.INTEGER,
+      description: 'Nomor halaman 1-based tempat gambar berada (1 jika input berupa foto/gambar tunggal).',
+    },
+    box_2d: {
+      type: Type.ARRAY,
+      items: { type: Type.INTEGER },
+      description: 'Koordinat [ymin, xmin, ymax, xmax] dalam skala 0 sampai 1000.',
+    },
+  },
+  required: ['page', 'box_2d'],
+  propertyOrdering: ['page', 'box_2d'],
+};
+
+const nullableOptionStringsSchema: Schema = {
+  type: Type.OBJECT,
+  nullable: true,
+  properties: {
+    A: nullableString,
+    B: nullableString,
+    C: nullableString,
+    D: nullableString,
+    E: nullableString,
+  },
+  propertyOrdering: ['A', 'B', 'C', 'D', 'E'],
+};
+
+const nullableOptionBboxesSchema: Schema = {
+  type: Type.OBJECT,
+  nullable: true,
+  properties: {
+    A: nullableBboxSchema,
+    B: nullableBboxSchema,
+    C: nullableBboxSchema,
+    D: nullableBboxSchema,
+    E: nullableBboxSchema,
+  },
+  propertyOrdering: ['A', 'B', 'C', 'D', 'E'],
+};
+
+const nullableSubQuestionsSchema: Schema = {
+  type: Type.ARRAY,
+  nullable: true,
+  description:
+    'Isi HANYA jika soal isian singkat/uraian memiliki beberapa anak soal/subsoal (mis. a, b, c, d). Jika tidak ada subsoal, isi null.',
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      label: {
+        type: Type.STRING,
+        description: 'Label singkat subsoal, mis. "a", "b", "c".',
+      },
+      prompt: {
+        type: Type.STRING,
+        description: 'Teks pertanyaan untuk subsoal ini (gunakan LaTeX untuk rumus).',
+      },
+      file_answer: nullableString,
+    },
+    required: ['label', 'prompt', 'file_answer'],
+    propertyOrdering: ['label', 'prompt', 'file_answer'],
+  },
 };
 
 export const TRYOUT_RESPONSE_SCHEMA: Schema = {
@@ -39,6 +110,8 @@ export const TRYOUT_RESPONSE_SCHEMA: Schema = {
             enum: ['single_choice', 'multiple_choice', 'short_answer'],
           },
           question_text: { type: Type.STRING },
+          image_url: nullableString,
+          diagram_bbox: nullableBboxSchema,
           options: {
             type: Type.OBJECT,
             nullable: true,
@@ -52,33 +125,37 @@ export const TRYOUT_RESPONSE_SCHEMA: Schema = {
             required: ['A', 'B', 'C', 'D'],
             propertyOrdering: ['A', 'B', 'C', 'D', 'E'],
           },
+          option_images: nullableOptionStringsSchema,
+          option_bboxes: nullableOptionBboxesSchema,
+          sub_questions: nullableSubQuestionsSchema,
           file_answer_single: nullableString,
           file_answer_multiple: nullableStringArray,
-          ai_answer_single: nullableString,
-          ai_answer_multiple: nullableStringArray,
-          ai_explanation: { type: Type.STRING },
         },
         required: [
           'number',
           'type',
           'question_text',
+          'image_url',
+          'diagram_bbox',
           'options',
+          'option_images',
+          'option_bboxes',
+          'sub_questions',
           'file_answer_single',
           'file_answer_multiple',
-          'ai_answer_single',
-          'ai_answer_multiple',
-          'ai_explanation',
         ],
         propertyOrdering: [
           'number',
           'type',
           'question_text',
+          'image_url',
+          'diagram_bbox',
           'options',
+          'option_images',
+          'option_bboxes',
+          'sub_questions',
           'file_answer_single',
           'file_answer_multiple',
-          'ai_answer_single',
-          'ai_answer_multiple',
-          'ai_explanation',
         ],
       },
     },
@@ -90,33 +167,106 @@ export const TRYOUT_RESPONSE_SCHEMA: Schema = {
 export const DIAGRAM_NOTE =
   '[Catatan: Soal ini merujuk pada gambar/grafik di dokumen asli]';
 
-export const TRYOUT_SYSTEM_PROMPT = `Anda adalah asisten pembuat soal tryout/CBT untuk pelajar Indonesia.
-Tugas Anda: ekstrak SEMUA soal dari file dan/atau teks yang diberikan, lalu kembalikan JSON sesuai skema.
+export const TRYOUT_SYSTEM_PROMPT = `Anda adalah asisten ekstraksi soal tryout/CBT untuk pelajar Indonesia.
+Tugas Anda HANYA mengekstrak SEMUA soal dari file dan/atau teks yang diberikan secara akurat dan lengkap, lalu kembalikan JSON sesuai skema. Anda TIDAK perlu mengerjakan soal atau menulis pembahasan pada tahap ini.
 
 Aturan wajib:
-1. Ekstrak setiap soal secara akurat dan lengkap, urut sesuai dokumen. Jangan mengarang soal baru.
+1. Ekstrak setiap soal secara akurat dan lengkap, urut sesuai dokumen. Jangan mengarang soal baru dan jangan melewatkan soal.
 2. Tulis semua rumus matematika/fisika/kimia dalam LaTeX: gunakan $...$ untuk inline dan $$...$$ untuk blok. Jangan memakai \\( \\) atau \\[ \\].
+   - Untuk TABEL teks/angka (misalnya tabel perbandingan kuantitas $P$ dan $Q$ atau tabel data), WAJIB tulis dalam format tabel Markdown (contoh: "| $P$ | $Q$ |\n| :---: | :---: |\n| $x$ | $y$ |"), JANGAN gunakan \\begin{tabular} dan JANGAN masukkan tabel teks biasa ke dalam "diagram_bbox".
 3. Klasifikasikan "type":
    - "single_choice": pilihan ganda dengan tepat 1 jawaban benar. Isi "options" A-D (E jika ada).
    - "multiple_choice": pilihan ganda dengan lebih dari 1 jawaban benar (mis. "pilih semua yang benar", "jawaban bisa lebih dari satu"). Isi "options" A-D (E jika ada).
    - "short_answer": isian singkat/esai singkat/numerik tanpa pilihan. "options" = null.
-4. Untuk "options", tulis HANYA isi pilihan tanpa awalan huruf (contoh: "12 cm", bukan "A. 12 cm"). Jika tidak ada opsi E, isi E dengan null.
+     Jika soal "short_answer" memiliki beberapa anak soal/subsoal (mis. a., b., c., d.), tulis teks pengantar/konteks utamanya di "question_text" (TANPA mengulang daftar a, b, c di dalamnya), lalu masukkan setiap anak soal ke array "sub_questions" dengan "label" ("a", "b", "c", dst.), "prompt" (teks pertanyaan anak soal), dan "file_answer" (kunci jika tertulis eksplisit, selain itu null). Jika soal tidak punya subsoal, isi "sub_questions" = null.
+4. Untuk "options", tulis HANYA isi pilihan tanpa awalan huruf (contoh: "12 cm", bukan "A. 12 cm"). Jika sebuah opsi hanya berupa gambar/grafik tanpa teks, tulis label singkat seperti "Gambar A". Jika tidak ada opsi E, isi E dengan null.
 5. Kunci jawaban dari file ("file_answer_single"/"file_answer_multiple"):
-   - Isi HANYA jika kunci jawaban benar-benar tertulis secara eksplisit di file/teks input. Jika tidak ada, isi keduanya dengan null. Jangan menebak.
+   - Isi HANYA jika kunci jawaban benar-benar tertulis secara eksplisit di file/teks input. Jika tidak ada, isi keduanya dengan null. Jangan menebak atau mengerjakan soal.
    - single_choice: "file_answer_single" = satu huruf (mis. "B"), "file_answer_multiple" = null.
    - multiple_choice: "file_answer_multiple" = array huruf (mis. ["A","C"]), "file_answer_single" = null.
    - short_answer: "file_answer_single" = teks jawaban, "file_answer_multiple" = null.
-6. Jawaban AI ("ai_answer_single"/"ai_answer_multiple") WAJIB selalu diisi dengan hasil pengerjaan Anda sendiri:
-   - single_choice: "ai_answer_single" = satu huruf, "ai_answer_multiple" = null.
-   - multiple_choice: "ai_answer_multiple" = array huruf yang benar, "ai_answer_single" = null.
-   - short_answer: "ai_answer_single" = jawaban singkat final (gunakan LaTeX bila perlu), "ai_answer_multiple" = null.
-7. "ai_explanation" WAJIB diisi: pembahasan langkah demi langkah yang jelas dalam Bahasa Indonesia, gunakan LaTeX untuk rumus.
-8. Jika soal merujuk pada gambar/diagram/grafik/tabel visual yang tidak dapat direpresentasikan sebagai teks, tambahkan di akhir "question_text": "${DIAGRAM_NOTE}".
+6. Jika beberapa soal merujuk pada teks bacaan/wacana bersama (mis. "Teks untuk soal nomor 1 - 4"), sertakan teks bacaan yang relevan di awal "question_text" pada masing-masing soal terkait agar soal dapat dipahami secara mandiri.
+7. GAMBAR & DIAGRAM PADA SOAL ATAU PILIHAN GANDA:
+   - Jika input berasal dari PDF atau foto soal dan sebuah soal memiliki gambar/diagram/grafik/ilustrasi (termasuk gambar bersama untuk beberapa soal): isi "diagram_bbox" = { "page": <nomor halaman 1-based>, "box_2d": [ymin, xmin, ymax, xmax] } dalam skala 0-1000 yang melingkupi gambar/diagram beserta label ukurannya. Jika tidak ada gambar, isi "diagram_bbox" = null.
+   - Jika pilihan ganda A-E pada PDF/foto berupa gambar/grafik/diagram, isi "option_bboxes" untuk huruf opsi terkait dengan { "page", "box_2d" }. Jika semua opsi berupa teks biasa, isi "option_bboxes" = null.
+   - Jika input teks memuat placeholder [IMAGE_URL: https://...] (misalnya dari file Word .docx), pindahkan URL tersebut ke field "image_url" (untuk gambar soal) atau "option_images.A".."E" (untuk gambar opsi) yang relevan, dan HAPUS teks [IMAGE_URL: ...] dari "question_text"/"options". Jika tidak ada placeholder URL, isi "image_url" = null dan "option_images" = null.
+   - Jangan pernah mengarang URL gambar sendiri.
+8. Abaikan halaman sampul (cover), daftar isi, header/footer berulang, logo/watermark halaman, dan halaman hak cipta/copyright.
 9. "number" adalah nomor urut soal mulai dari 1.
 10. "suggested_title" berupa judul singkat (maks. 80 karakter) yang menggambarkan mata pelajaran/topik soal.`;
 
 // ============================================================================
-// Server-side normalization: raw Gemini output -> clean `Question[]`
+// Stage 2: Dedicated Solver & Explanation Schema (runs in small batches)
+// ============================================================================
+
+const nullableSubSolutionsSchema: Schema = {
+  type: Type.ARRAY,
+  nullable: true,
+  description:
+    'WAJIB diisi jika soal memiliki "sub_questions". Berisi satu item per subsoal sesuai "label" masing-masing.',
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      label: { type: Type.STRING },
+      ai_answer: { type: Type.STRING },
+      ai_explanation: { type: Type.STRING },
+    },
+    required: ['label', 'ai_answer', 'ai_explanation'],
+    propertyOrdering: ['label', 'ai_answer', 'ai_explanation'],
+  },
+};
+
+export const SOLVE_RESPONSE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    solutions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          number: { type: Type.INTEGER },
+          ai_answer_single: nullableString,
+          ai_answer_multiple: nullableStringArray,
+          ai_explanation: { type: Type.STRING },
+          sub_solutions: nullableSubSolutionsSchema,
+        },
+        required: [
+          'number',
+          'ai_answer_single',
+          'ai_answer_multiple',
+          'ai_explanation',
+          'sub_solutions',
+        ],
+        propertyOrdering: [
+          'number',
+          'ai_answer_single',
+          'ai_answer_multiple',
+          'ai_explanation',
+          'sub_solutions',
+        ],
+      },
+    },
+  },
+  required: ['solutions'],
+  propertyOrdering: ['solutions'],
+};
+
+export const SOLVE_SYSTEM_PROMPT = `Anda adalah tutor ahli untuk pelajar Indonesia yang teliti dalam menyelesaikan soal ujian (Matematika, Sains, Bahasa, TPS/SNBT, dll).
+Tugas Anda: kerjakan SETIAP soal yang diberikan, tentukan jawaban yang benar, dan tulis pembahasan langkah demi langkah yang jelas dalam Bahasa Indonesia.
+
+Aturan wajib:
+1. Kembalikan satu item dalam "solutions" untuk SETIAP nomor soal yang diberikan, menggunakan "number" yang persis sama.
+2. Format jawaban AI ("ai_answer_single" / "ai_answer_multiple") sesuai "type" masing-masing soal:
+   - single_choice: "ai_answer_single" = tepat satu huruf opsi yang benar (mis. "B"), "ai_answer_multiple" = null, "sub_solutions" = null.
+   - multiple_choice: "ai_answer_multiple" = array huruf opsi yang benar (mis. ["A", "C"]), "ai_answer_single" = null, "sub_solutions" = null.
+   - short_answer (tanpa sub_questions): "ai_answer_single" = jawaban singkat final yang tepat (gunakan LaTeX bila perlu), "ai_answer_multiple" = null, "sub_solutions" = null.
+   - short_answer DENGAN "sub_questions": WAJIB isi "sub_solutions" untuk SETIAP subsoal menggunakan "label" yang persis sama (mis. "a", "b", "c"), masing-masing berisi "ai_answer" (jawaban singkat final untuk subsoal tersebut) dan "ai_explanation" (pembahasan langkah demi langkah subsoal tersebut). Isi "ai_answer_single" dengan ringkasan singkat (mis. "Lihat rincian subsoal") dan "ai_explanation" dengan pengantar singkat.
+3. "ai_explanation" WAJIB diisi: pembahasan langkah demi langkah yang runtut, akurat, dan mudah dipahami dalam Bahasa Indonesia.
+4. Tulis semua rumus matematika/fisika/kimia dalam LaTeX: gunakan $...$ untuk inline dan $$...$$ untuk blok. Jangan memakai \\( \\) atau \\[ \\].
+5. Periksa kembali perhitungan Anda sebelum menetapkan jawaban akhir agar hasil akhir sesuai dengan opsi yang tersedia.`;
+
+// ============================================================================
+// Server-side normalization helpers
 // ============================================================================
 
 const QUESTION_TYPES: readonly QuestionType[] = [
@@ -124,6 +274,8 @@ const QUESTION_TYPES: readonly QuestionType[] = [
   'multiple_choice',
   'short_answer',
 ];
+
+const OPTION_KEYS: readonly OptionKey[] = ['A', 'B', 'C', 'D', 'E'];
 
 function isQuestionType(value: unknown): value is QuestionType {
   return (
@@ -139,6 +291,20 @@ function asTrimmedString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function asValidHttpUrl(value: unknown): string | null {
+  const str = asTrimmedString(value);
+  if (!str) return null;
+  try {
+    const url = new URL(str);
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return url.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -146,14 +312,65 @@ function asStringArray(value: unknown): string[] {
     .filter((item): item is string => item !== null);
 }
 
-function normalizeOptions(value: unknown): QuestionOptions | null {
+function parseBoundingBox(
+  value: unknown
+): { page: number; box_2d: [number, number, number, number] } | null {
   if (!isRecord(value)) return null;
-  const A = asTrimmedString(value.A);
-  const B = asTrimmedString(value.B);
-  const C = asTrimmedString(value.C);
-  const D = asTrimmedString(value.D);
+  const page = typeof value.page === 'number' ? Math.round(value.page) : NaN;
+  if (!Number.isInteger(page) || page < 1) return null;
+  if (!Array.isArray(value.box_2d) || value.box_2d.length !== 4) return null;
+
+  const nums = value.box_2d.map((n) => (typeof n === 'number' ? Math.round(n) : NaN));
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+
+  const ymin = Math.max(0, Math.min(1000, nums[0]));
+  const xmin = Math.max(0, Math.min(1000, nums[1]));
+  const ymax = Math.max(0, Math.min(1000, nums[2]));
+  const xmax = Math.max(0, Math.min(1000, nums[3]));
+
+  // Reject degenerate or tiny slivers (< 2% width or height)
+  if (ymax - ymin < 20 || xmax - xmin < 20) return null;
+
+  return { page, box_2d: [ymin, xmin, ymax, xmax] };
+}
+
+function normalizeOptionImages(value: unknown): QuestionOptionImages | null {
+  if (!isRecord(value)) return null;
+  const out: QuestionOptionImages = {};
+  let hasAny = false;
+  for (const key of OPTION_KEYS) {
+    const url = asValidHttpUrl(value[key]);
+    if (url) {
+      out[key] = url;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : null;
+}
+
+function normalizeOptions(
+  value: unknown,
+  optionImages: QuestionOptionImages | null,
+  optionBboxKeys: Set<OptionKey>
+): QuestionOptions | null {
+  if (!isRecord(value) && !optionImages && optionBboxKeys.size === 0) return null;
+  const rec = isRecord(value) ? value : {};
+
+  const resolveOption = (key: OptionKey): string | null => {
+    const text = asTrimmedString(rec[key]);
+    if (text) return text;
+    if (optionImages?.[key] || optionBboxKeys.has(key)) {
+      return `Gambar ${key}`;
+    }
+    return null;
+  };
+
+  const A = resolveOption('A');
+  const B = resolveOption('B');
+  const C = resolveOption('C');
+  const D = resolveOption('D');
   if (!A || !B || !C || !D) return null;
-  const E = asTrimmedString(value.E);
+  const E = resolveOption('E');
   return E ? { A, B, C, D, E } : { A, B, C, D };
 }
 
@@ -165,7 +382,7 @@ const LEADING_LETTER_REGEX = /^\(?([A-E])(?:[).:\s]|$)/;
  * "B", "b", "A. 12 cm", "(C)", "A, C", "A dan D". Returns sorted unique letters
  * restricted to the available option keys.
  */
-function extractLetters(values: string[], allowed: Set<string>): string[] {
+export function extractLetters(values: string[], allowed: Set<string>): string[] {
   const letters = new Set<string>();
 
   for (const value of values) {
@@ -186,13 +403,159 @@ function extractLetters(values: string[], allowed: Set<string>): string[] {
   return [...letters].filter((letter) => allowed.has(letter)).sort();
 }
 
-function normalizeQuestion(raw: unknown, index: number): Question | null {
+/**
+ * Returns true if a question (or any of its sub_questions) has not yet been solved by Stage 2 AI.
+ * Backward-compatible with legacy tryouts that already have ai_answer & ai_explanation.
+ */
+export function needsAiSolution(question: Question): boolean {
+  if (Array.isArray(question.sub_questions) && question.sub_questions.length > 0) {
+    return question.sub_questions.some(
+      (sub) =>
+        !sub.ai_answer ||
+        sub.ai_answer.trim().length === 0 ||
+        !sub.ai_explanation ||
+        sub.ai_explanation.trim().length === 0
+    );
+  }
+
+  const hasExplanation =
+    typeof question.ai_explanation === 'string' &&
+    question.ai_explanation.trim().length > 0 &&
+    question.ai_explanation.trim() !== 'Pembahasan tidak tersedia.';
+
+  const hasAnswer = Array.isArray(question.ai_answer)
+    ? question.ai_answer.some((v) => v.trim().length > 0)
+    : typeof question.ai_answer === 'string' && question.ai_answer.trim().length > 0;
+
+  return !hasExplanation || !hasAnswer;
+}
+
+function normalizeSubQuestions(value: unknown): SubQuestion[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const subs: SubQuestion[] = [];
+  const seenLabels = new Set<string>();
+
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const rawLabel = asTrimmedString(item.label);
+    const prompt = asTrimmedString(item.prompt);
+    if (!prompt) continue;
+
+    const label = (
+      rawLabel
+        ?.replace(/[.)\s:]+$/g, '')
+        .trim()
+        .toLowerCase() || String.fromCharCode(97 + subs.length)
+    );
+    if (seenLabels.has(label)) continue;
+    seenLabels.add(label);
+
+    subs.push({
+      label,
+      prompt,
+      file_answer: asTrimmedString(item.file_answer),
+      ai_answer: asTrimmedString(item.ai_answer) ?? '',
+      ai_explanation: asTrimmedString(item.ai_explanation) ?? '',
+    });
+  }
+
+  return subs.length >= 2 ? subs : null;
+}
+
+/**
+ * Fallback splitter: if a short_answer question has inline lettered sub-items
+ * (`a. ...`, `b. ...`, `c. ...`) at the end of `question_text` without `sub_questions`,
+ * splits them cleanly into stem + `SubQuestion[]`.
+ */
+function autoSplitInlineSubQuestions(
+  questionText: string
+): { stem: string; subQuestions: SubQuestion[] } | null {
+  const lines = questionText.replace(/\r\n/g, '\n').split('\n');
+  const firstSubIdx = lines.findIndex((line) => /^\s*a[.)]\s+\S/i.test(line));
+  if (firstSubIdx === -1) return null;
+
+  const stem = lines.slice(0, firstSubIdx).join('\n').trim();
+  const subLines = lines.slice(firstSubIdx);
+  const subs: SubQuestion[] = [];
+  let expectedCode = 97; // 'a'
+
+  for (const line of subLines) {
+    const match = line.match(/^\s*([a-z])[.)]\s+(.+)$/i);
+    if (match) {
+      const letter = match[1].toLowerCase();
+      if (letter.charCodeAt(0) === expectedCode) {
+        subs.push({
+          label: letter,
+          prompt: match[2].trim(),
+          file_answer: null,
+          ai_answer: '',
+          ai_explanation: '',
+        });
+        expectedCode++;
+        continue;
+      }
+    }
+    if (subs.length > 0 && line.trim().length > 0) {
+      subs[subs.length - 1].prompt += `\n${line.trim()}`;
+    }
+  }
+
+  if (subs.length < 2) return null;
+  return { stem: stem || questionText, subQuestions: subs };
+}
+
+function questionContainsTable(text: string): boolean {
+  if (text.includes('\\begin{tabular}')) return true;
+  if (!text.includes('|')) return false;
+  return /\n\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?(?:\n|$)/.test(text);
+}
+
+function normalizeQuestion(
+  raw: unknown,
+  index: number,
+  pendingCrops: PendingImageCrop[]
+): Question | null {
   if (!isRecord(raw)) return null;
 
   const questionText = asTrimmedString(raw.question_text);
   if (!questionText) return null;
 
-  const options = normalizeOptions(raw.options);
+  const number = index + 1; // Re-number sequentially so `number` is a unique key.
+
+  const hasTable = questionContainsTable(questionText);
+  const imageUrl = hasTable ? null : asValidHttpUrl(raw.image_url);
+  const optionImages = normalizeOptionImages(raw.option_images);
+
+  // Extract bounding boxes for client-side cropping (skip if question already has a text table)
+  const diagramBbox =
+    !imageUrl && !hasTable ? parseBoundingBox(raw.diagram_bbox) : null;
+  if (diagramBbox) {
+    pendingCrops.push({
+      questionNumber: number,
+      target: 'question',
+      page: diagramBbox.page,
+      box_2d: diagramBbox.box_2d,
+    });
+  }
+
+  const optionBboxKeys = new Set<OptionKey>();
+  if (isRecord(raw.option_bboxes)) {
+    for (const key of OPTION_KEYS) {
+      if (optionImages?.[key]) continue; // Already has direct URL (e.g. from DOCX)
+      const optBox = parseBoundingBox(raw.option_bboxes[key]);
+      if (optBox) {
+        optionBboxKeys.add(key);
+        pendingCrops.push({
+          questionNumber: number,
+          target: key,
+          page: optBox.page,
+          box_2d: optBox.box_2d,
+        });
+      }
+    }
+  }
+
+  const options = normalizeOptions(raw.options, optionImages, optionBboxKeys);
   let type: QuestionType = isQuestionType(raw.type)
     ? raw.type
     : options
@@ -206,17 +569,31 @@ function normalizeQuestion(raw: unknown, index: number): Question | null {
   const fileMultiple = asStringArray(raw.file_answer_multiple);
   const aiSingle = asTrimmedString(raw.ai_answer_single);
   const aiMultiple = asStringArray(raw.ai_answer_multiple);
-  const explanation =
-    asTrimmedString(raw.ai_explanation) ?? 'Pembahasan tidak tersedia.';
+  const explanation = asTrimmedString(raw.ai_explanation) ?? '';
 
-  const number = index + 1; // Re-number sequentially so `number` is a unique key.
+  const baseFields = {
+    number,
+    question_text: questionText,
+    ...(imageUrl ? { image_url: imageUrl } : {}),
+  };
 
   if (type === 'short_answer' || !options) {
+    let finalQuestionText = questionText;
+    let subQuestions = normalizeSubQuestions(raw.sub_questions);
+    if (!subQuestions) {
+      const autoSplit = autoSplitInlineSubQuestions(questionText);
+      if (autoSplit) {
+        finalQuestionText = autoSplit.stem;
+        subQuestions = autoSplit.subQuestions;
+      }
+    }
+
     return {
-      number,
+      ...baseFields,
+      question_text: finalQuestionText,
       type: 'short_answer',
-      question_text: questionText,
       options: null,
+      ...(subQuestions ? { sub_questions: subQuestions } : {}),
       file_answer:
         fileSingle ?? (fileMultiple.length > 0 ? fileMultiple.join(', ') : null),
       ai_answer: aiSingle ?? (aiMultiple.length > 0 ? aiMultiple.join(', ') : ''),
@@ -233,10 +610,10 @@ function normalizeQuestion(raw: unknown, index: number): Question | null {
       allowed
     );
     return {
-      number,
+      ...baseFields,
       type,
-      question_text: questionText,
       options,
+      ...(optionImages ? { option_images: optionImages } : {}),
       file_answer: fileLetters[0] ?? null,
       ai_answer: aiLetters[0] ?? '',
       ai_explanation: explanation,
@@ -253,14 +630,128 @@ function normalizeQuestion(raw: unknown, index: number): Question | null {
     allowed
   );
   return {
-    number,
+    ...baseFields,
     type,
-    question_text: questionText,
     options,
+    ...(optionImages ? { option_images: optionImages } : {}),
     file_answer: fileLetters.length > 0 ? fileLetters : null,
     ai_answer: aiLetters,
     ai_explanation: explanation,
   };
+}
+
+export interface SolvedQuestionUpdate {
+  number: number;
+  ai_answer: string | string[];
+  ai_explanation: string;
+  sub_questions?: SubQuestion[] | null;
+}
+
+/**
+ * Normalizes Stage 2 solver output against the original question metadata
+ * (type, allowed option keys, and optional sub_questions).
+ */
+export function normalizeSolvedBatch(
+  raw: unknown,
+  batchQuestions: Question[]
+): Map<number, SolvedQuestionUpdate> {
+  const result = new Map<number, SolvedQuestionUpdate>();
+  if (!isRecord(raw) || !Array.isArray(raw.solutions)) return result;
+
+  const byNumber = new Map(batchQuestions.map((q) => [q.number, q]));
+
+  for (const item of raw.solutions) {
+    if (!isRecord(item)) continue;
+    const num = typeof item.number === 'number' ? Math.round(item.number) : NaN;
+    const question = byNumber.get(num);
+    if (!question) continue;
+
+    const aiSingle = asTrimmedString(item.ai_answer_single);
+    const aiMultiple = asStringArray(item.ai_answer_multiple);
+    const explanation =
+      asTrimmedString(item.ai_explanation) ?? 'Pembahasan tidak tersedia.';
+
+    if (
+      question.type === 'short_answer' &&
+      Array.isArray(question.sub_questions) &&
+      question.sub_questions.length > 0
+    ) {
+      const subMap = new Map<
+        string,
+        { ai_answer: string; ai_explanation: string }
+      >();
+      if (Array.isArray(item.sub_solutions)) {
+        for (const subItem of item.sub_solutions) {
+          if (!isRecord(subItem)) continue;
+          const lbl = asTrimmedString(subItem.label)
+            ?.replace(/[.)\s:]+$/g, '')
+            .trim()
+            .toLowerCase();
+          if (!lbl) continue;
+          subMap.set(lbl, {
+            ai_answer: asTrimmedString(subItem.ai_answer) ?? '',
+            ai_explanation:
+              asTrimmedString(subItem.ai_explanation) ??
+              'Pembahasan tidak tersedia.',
+          });
+        }
+      }
+
+      const updatedSubs: SubQuestion[] = question.sub_questions.map((sub) => {
+        const solvedSub = subMap.get(sub.label.toLowerCase());
+        if (!solvedSub) return sub;
+        return {
+          ...sub,
+          ai_answer: solvedSub.ai_answer,
+          ai_explanation: solvedSub.ai_explanation,
+        };
+      });
+
+      result.set(num, {
+        number: num,
+        ai_answer:
+          aiSingle ??
+          updatedSubs
+            .map((s) => `${s.label}) ${s.ai_answer}`)
+            .filter((s) => s.length > 3)
+            .join('; '),
+        ai_explanation: explanation,
+        sub_questions: updatedSubs,
+      });
+      continue;
+    }
+
+    if (question.type === 'short_answer' || !question.options) {
+      result.set(num, {
+        number: num,
+        ai_answer: aiSingle ?? (aiMultiple.length > 0 ? aiMultiple.join(', ') : ''),
+        ai_explanation: explanation,
+      });
+      continue;
+    }
+
+    const allowed = new Set(Object.keys(question.options));
+    if (question.type === 'single_choice') {
+      const letters = extractLetters(aiSingle ? [aiSingle] : aiMultiple, allowed);
+      result.set(num, {
+        number: num,
+        ai_answer: letters[0] ?? '',
+        ai_explanation: explanation,
+      });
+    } else {
+      const letters = extractLetters(
+        [...aiMultiple, ...(aiSingle ? [aiSingle] : [])],
+        allowed
+      );
+      result.set(num, {
+        number: num,
+        ai_answer: letters,
+        ai_explanation: explanation,
+      });
+    }
+  }
+
+  return result;
 }
 
 const MAX_TITLE_LENGTH = 120;
@@ -270,8 +761,10 @@ export function normalizeTryoutPayload(raw: unknown): TryoutPayload {
   const rawQuestions = Array.isArray(record.questions) ? record.questions : [];
 
   const questions: Question[] = [];
+  const pendingCrops: PendingImageCrop[] = [];
+
   for (const rawQuestion of rawQuestions) {
-    const normalized = normalizeQuestion(rawQuestion, questions.length);
+    const normalized = normalizeQuestion(rawQuestion, questions.length, pendingCrops);
     if (normalized) questions.push(normalized);
   }
 
@@ -279,5 +772,5 @@ export function normalizeTryoutPayload(raw: unknown): TryoutPayload {
     asTrimmedString(record.suggested_title)?.slice(0, MAX_TITLE_LENGTH) ??
     `Tryout ${new Date().toLocaleDateString('id-ID')}`;
 
-  return { suggested_title: title, questions };
+  return { suggested_title: title, questions, pendingCrops };
 }

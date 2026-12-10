@@ -1,4 +1,5 @@
 export type QuestionType = 'single_choice' | 'multiple_choice' | 'short_answer';
+export type OptionKey = 'A' | 'B' | 'C' | 'D' | 'E';
 
 export interface QuestionOptions {
   A: string;
@@ -8,11 +9,37 @@ export interface QuestionOptions {
   E?: string;
 }
 
+export interface QuestionOptionImages {
+  A?: string | null;
+  B?: string | null;
+  C?: string | null;
+  D?: string | null;
+  E?: string | null;
+}
+
+export interface PendingImageCrop {
+  questionNumber: number;
+  target: 'question' | OptionKey;
+  page: number;
+  box_2d: [number, number, number, number];
+}
+
+export interface SubQuestion {
+  label: string; // e.g. 'a', 'b', 'c'
+  prompt: string;
+  file_answer: string | null;
+  ai_answer: string;
+  ai_explanation: string;
+}
+
 export interface Question {
   number: number;
   type: QuestionType;
   question_text: string;
+  image_url?: string | null;
   options?: QuestionOptions | null;
+  option_images?: QuestionOptionImages | null;
+  sub_questions?: SubQuestion[] | null;
   file_answer: string | string[] | null;
   ai_answer: string | string[];
   ai_explanation: string;
@@ -21,9 +48,17 @@ export interface Question {
 export interface TryoutPayload {
   suggested_title: string;
   questions: Question[];
+  pendingCrops?: PendingImageCrop[];
 }
 
-export type UserAnswer = string | string[];
+export type UserAnswer = string | string[] | Record<string, string>;
+
+export interface SubGradedDetail {
+  label: string;
+  isCorrect: boolean;
+  userAnswer: string | null;
+  correctAnswer: string;
+}
 
 export interface GradedDetail {
   number: number;
@@ -31,6 +66,7 @@ export interface GradedDetail {
   isCorrect: boolean;
   userAnswer: UserAnswer | null;
   correctAnswer: string | string[];
+  subDetails?: SubGradedDetail[];
 }
 
 export interface GradeResponse {
@@ -39,6 +75,7 @@ export interface GradeResponse {
   totalQuestions: number;
   attemptId: string;
   gradedDetails: GradedDetail[];
+  questions?: Question[];
 }
 
 export interface SharedTryoutPreview {

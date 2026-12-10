@@ -22,7 +22,7 @@ import type {
   Tryout,
   UserAnswer,
 } from '@/types/examify';
-import { LatexText } from '@/components/LatexText';
+import { LatexText, hasEmbeddedTable } from '@/components/LatexText';
 import {
   AnswerComparisonBox,
   formatAnswerDisplay,
@@ -63,7 +63,30 @@ function getQuestionTypeBadge(type: QuestionType): string {
 function isQuestionAnswered(answer: UserAnswer | undefined): boolean {
   if (!answer) return false;
   if (Array.isArray(answer)) return answer.length > 0;
+  if (typeof answer === 'object') {
+    return Object.values(answer).some((v) => v.trim().length > 0);
+  }
   return answer.trim().length > 0;
+}
+
+function questionNeedsSolution(q: Question): boolean {
+  if (Array.isArray(q.sub_questions) && q.sub_questions.length > 0) {
+    return q.sub_questions.some(
+      (sub) =>
+        !sub.ai_answer ||
+        sub.ai_answer.trim().length === 0 ||
+        !sub.ai_explanation ||
+        sub.ai_explanation.trim().length === 0
+    );
+  }
+  const hasExplanation =
+    typeof q.ai_explanation === 'string' &&
+    q.ai_explanation.trim().length > 0 &&
+    q.ai_explanation.trim() !== 'Pembahasan tidak tersedia.';
+  const hasAnswer = Array.isArray(q.ai_answer)
+    ? q.ai_answer.some((v) => v.trim().length > 0)
+    : typeof q.ai_answer === 'string' && q.ai_answer.trim().length > 0;
+  return !hasExplanation || !hasAnswer;
 }
 
 export function CbtEngine({
@@ -75,9 +98,9 @@ export function CbtEngine({
   const router = useRouter();
   const backHref = isOwner ? '/dashboard/my-tryout' : '/dashboard/shared';
 
-  const questions: Question[] = Array.isArray(tryout.questions)
-    ? tryout.questions
-    : [];
+  const [questions, setQuestions] = useState<Question[]>(() =>
+    Array.isArray(tryout.questions) ? tryout.questions : []
+  );
 
   const safeDuration = Math.max(
     1,
@@ -92,6 +115,60 @@ export function CbtEngine({
   const [revealedSolutions, setRevealedSolutions] = useState<
     Record<number, boolean>
   >({});
+  const [solvingQuestions, setSolvingQuestions] = useState<
+    Record<number, boolean>
+  >({});
+  const [solveErrors, setSolveErrors] = useState<
+    Record<number, string | null>
+  >({});
+  const inFlightSolveRef = useRef<Set<number>>(new Set());
+
+  const fetchSolutionForQuestion = useCallback(
+    async (questionNumber: number) => {
+      if (inFlightSolveRef.current.has(questionNumber)) return;
+      inFlightSolveRef.current.add(questionNumber);
+      setSolvingQuestions((prev) => ({ ...prev, [questionNumber]: true }));
+      setSolveErrors((prev) => ({ ...prev, [questionNumber]: null }));
+
+      try {
+        const res = await fetch('/api/tryout/solve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tryoutId: tryout.id,
+            questionNumbers: [questionNumber],
+          }),
+        });
+
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !Array.isArray(data?.questions)) {
+          setSolveErrors((prev) => ({
+            ...prev,
+            [questionNumber]:
+              data?.error || 'Gagal memuat pembahasan AI. Silakan coba lagi.',
+          }));
+          return;
+        }
+
+        const updatedMap = new Map<number, Question>(
+          (data.questions as Question[]).map((q) => [q.number, q])
+        );
+        setQuestions((prev) =>
+          prev.map((q) => updatedMap.get(q.number) ?? q)
+        );
+      } catch {
+        setSolveErrors((prev) => ({
+          ...prev,
+          [questionNumber]:
+            'Kesalahan jaringan saat memuat pembahasan AI. Silakan coba lagi.',
+        }));
+      } finally {
+        inFlightSolveRef.current.delete(questionNumber);
+        setSolvingQuestions((prev) => ({ ...prev, [questionNumber]: false }));
+      }
+    },
+    [tryout.id]
+  );
 
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(safeDuration * 60);
   const [showConfirmFinish, setShowConfirmFinish] = useState(false);
@@ -129,7 +206,11 @@ export function CbtEngine({
         return;
       }
 
-      setExamResult(data as GradeResponse);
+      const gradeData = data as GradeResponse;
+      if (Array.isArray(gradeData.questions) && gradeData.questions.length > 0) {
+        setQuestions(gradeData.questions);
+      }
+      setExamResult(gradeData);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       hasSubmittedRef.current = false;
@@ -173,9 +254,39 @@ export function CbtEngine({
           : [...currentArr, value].sort();
         return { ...prev, [question.number]: updated };
       });
+    } else if (question.type === 'single_choice') {
+      setUserAnswers((prev) => {
+        if (prev[question.number] === value) {
+          const next = { ...prev };
+          delete next[question.number];
+          return next;
+        }
+        return { ...prev, [question.number]: value };
+      });
     } else {
       setUserAnswers((prev) => ({ ...prev, [question.number]: value }));
     }
+  };
+
+  const handleSubAnswerChange = (
+    questionNumber: number,
+    subLabel: string,
+    value: string
+  ) => {
+    setUserAnswers((prev) => {
+      const existing = prev[questionNumber];
+      const currentRecord =
+        existing && typeof existing === 'object' && !Array.isArray(existing)
+          ? existing
+          : {};
+      return {
+        ...prev,
+        [questionNumber]: {
+          ...currentRecord,
+          [subLabel]: value,
+        },
+      };
+    });
   };
 
   const handleRetakeExam = () => {
@@ -375,6 +486,12 @@ export function CbtEngine({
               const question = questionByNumber.get(detail.number);
               if (!question) return null;
               const userAnsDisplay = formatAnswerDisplay(detail.userAnswer);
+              const hasSubDetails =
+                Array.isArray(detail.subDetails) && detail.subDetails.length > 0;
+              const subCorrectCount = hasSubDetails
+                ? detail.subDetails!.filter((s) => s.isCorrect).length
+                : 0;
+              const subTotalCount = hasSubDetails ? detail.subDetails!.length : 0;
 
               return (
                 <div
@@ -390,31 +507,92 @@ export function CbtEngine({
                         {getQuestionTypeBadge(question.type)}
                       </span>
                     </div>
-                    <span
-                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                        detail.isCorrect
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                          : 'bg-red-50 text-red-600 border border-red-200/70'
-                      }`}
-                    >
-                      {detail.isCorrect ? 'Benar' : 'Kurang Tepat'}
-                    </span>
+                    {hasSubDetails ? (
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          subCorrectCount === subTotalCount
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                            : subCorrectCount > 0
+                              ? 'bg-amber-50 text-amber-700 border border-amber-200/70'
+                              : 'bg-red-50 text-red-600 border border-red-200/70'
+                        }`}
+                      >
+                        {subCorrectCount}/{subTotalCount} Subsoal Benar
+                      </span>
+                    ) : (
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          detail.isCorrect
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                            : 'bg-red-50 text-red-600 border border-red-200/70'
+                        }`}
+                      >
+                        {detail.isCorrect ? 'Benar' : 'Kurang Tepat'}
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-sm text-slate-800 leading-relaxed mb-3 whitespace-pre-line">
                     <LatexText text={question.question_text} />
                   </div>
 
-                  <div className="text-xs bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/60 inline-block">
-                    <span className="text-slate-500">Jawabanmu: </span>
-                    <span className="font-semibold text-slate-900">
-                      {userAnsDisplay ? (
-                        <LatexText text={userAnsDisplay} />
-                      ) : (
-                        'Tidak dijawab'
-                      )}
-                    </span>
-                  </div>
+                  {question.image_url && !hasEmbeddedTable(question.question_text) && (
+                    <div className="mb-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={question.image_url}
+                        alt={`Ilustrasi Soal ${question.number}`}
+                        className="max-h-72 w-auto max-w-full rounded-xl border border-slate-200/80 bg-white p-2 object-contain"
+                      />
+                    </div>
+                  )}
+
+                  {hasSubDetails ? (
+                    <div className="space-y-2 mb-3">
+                      {detail.subDetails!.map((sub) => (
+                        <div
+                          key={sub.label}
+                          className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/60"
+                        >
+                          <div className="flex items-baseline gap-2 min-w-0">
+                            <span className="font-bold uppercase text-[#2563EB] shrink-0">
+                              {sub.label}.
+                            </span>
+                            <span className="text-slate-500 shrink-0">
+                              Jawabanmu:
+                            </span>
+                            <span className="font-semibold text-slate-900 break-words">
+                              {sub.userAnswer ? (
+                                <LatexText text={sub.userAnswer} />
+                              ) : (
+                                'Tidak dijawab'
+                              )}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                              sub.isCorrect
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                                : 'bg-red-50 text-red-600 border border-red-200/70'
+                            }`}
+                          >
+                            {sub.isCorrect ? 'Benar' : 'Kurang Tepat'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-xs bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/60 inline-block">
+                      <span className="text-slate-500">Jawabanmu: </span>
+                      <span className="font-semibold text-slate-900">
+                        {userAnsDisplay ? (
+                          <LatexText text={userAnsDisplay} />
+                        ) : (
+                          'Tidak dijawab'
+                        )}
+                      </span>
+                    </div>
+                  )}
 
                   <AnswerComparisonBox question={question} />
                 </div>
@@ -476,16 +654,29 @@ export function CbtEngine({
               </div>
 
               {/* Question Text */}
-              <div className="text-sm sm:text-[15px] text-slate-800 leading-relaxed mb-6 whitespace-pre-line">
+              <div className="text-sm sm:text-[15px] text-slate-800 leading-relaxed mb-5 whitespace-pre-line">
                 <LatexText text={currentQ.question_text} />
               </div>
+
+              {/* Question Diagram / Image (hidden when question already renders a table) */}
+              {currentQ.image_url && !hasEmbeddedTable(currentQ.question_text) && (
+                <div className="mb-6">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={currentQ.image_url}
+                    alt={`Gambar Soal ${currentQ.number}`}
+                    className="max-h-80 w-auto max-w-full rounded-xl border border-slate-200/80 bg-white p-2 object-contain"
+                  />
+                </div>
+              )}
 
               {/* Type 1: Single Choice */}
               {currentQ.type === 'single_choice' && currentQ.options && (
                 <div className="space-y-2.5">
                   {OPTION_KEYS.map((key) => {
                     const label = currentQ.options?.[key];
-                    if (!label) return null;
+                    const optionImageUrl = currentQ.option_images?.[key];
+                    if (!label && !optionImageUrl) return null;
                     const isSelected = userAnswers[currentQ.number] === key;
 
                     return (
@@ -508,9 +699,21 @@ export function CbtEngine({
                         >
                           {key}
                         </span>
-                        <span className="pt-0.5 leading-relaxed">
-                          <LatexText text={label} />
-                        </span>
+                        <div className="pt-0.5 leading-relaxed space-y-2 min-w-0 flex-1">
+                          {label && (
+                            <div>
+                              <LatexText text={label} />
+                            </div>
+                          )}
+                          {optionImageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={optionImageUrl}
+                              alt={`Gambar Pilihan ${key}`}
+                              className="max-h-48 w-auto max-w-full rounded-lg border border-slate-200/80 bg-white p-1.5 object-contain"
+                            />
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -525,7 +728,8 @@ export function CbtEngine({
                   </p>
                   {OPTION_KEYS.map((key) => {
                     const label = currentQ.options?.[key];
-                    if (!label) return null;
+                    const optionImageUrl = currentQ.option_images?.[key];
+                    if (!label && !optionImageUrl) return null;
                     const rawSelected = userAnswers[currentQ.number];
                     const selectedList = Array.isArray(rawSelected)
                       ? rawSelected
@@ -553,50 +757,113 @@ export function CbtEngine({
                         <span className="font-semibold text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded shrink-0">
                           {key}
                         </span>
-                        <span className="pt-0.5 leading-relaxed">
-                          <LatexText text={label} />
-                        </span>
+                        <div className="pt-0.5 leading-relaxed space-y-2 min-w-0 flex-1">
+                          {label && (
+                            <div>
+                              <LatexText text={label} />
+                            </div>
+                          )}
+                          {optionImageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={optionImageUrl}
+                              alt={`Gambar Pilihan ${key}`}
+                              className="max-h-48 w-auto max-w-full rounded-lg border border-slate-200/80 bg-white p-1.5 object-contain"
+                            />
+                          )}
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               )}
 
-              {/* Type 3: Short Answer */}
-              {currentQ.type === 'short_answer' && (
-                <div>
-                  <label
-                    htmlFor={`short-answer-${currentQ.number}`}
-                    className="block text-xs font-medium text-slate-500 mb-2"
-                  >
-                    Ketik jawaban singkatmu di bawah ini:
-                  </label>
-                  <input
-                    id={`short-answer-${currentQ.number}`}
-                    type="text"
-                    placeholder="Tulis jawaban..."
-                    value={
-                      typeof userAnswers[currentQ.number] === 'string'
-                        ? (userAnswers[currentQ.number] as string)
-                        : ''
-                    }
-                    onChange={(e) => handleAnswerChange(currentQ, e.target.value)}
-                    className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100"
-                  />
-                </div>
-              )}
+              {/* Type 3: Short Answer (with optional multi-part sub-questions a, b, c...) */}
+              {currentQ.type === 'short_answer' &&
+                (Array.isArray(currentQ.sub_questions) &&
+                currentQ.sub_questions.length > 0 ? (
+                  <div className="space-y-4">
+                    {currentQ.sub_questions.map((sub) => {
+                      const existing = userAnswers[currentQ.number];
+                      const subValue =
+                        existing &&
+                        typeof existing === 'object' &&
+                        !Array.isArray(existing)
+                          ? existing[sub.label] ?? ''
+                          : '';
+
+                      return (
+                        <div
+                          key={sub.label}
+                          className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 space-y-2.5"
+                        >
+                          <label
+                            htmlFor={`sub-answer-${currentQ.number}-${sub.label}`}
+                            className="flex items-start gap-2.5 text-sm text-slate-800 leading-relaxed"
+                          >
+                            <span className="w-6 h-6 rounded-lg bg-blue-50 text-[#2563EB] font-bold text-xs flex items-center justify-center shrink-0 uppercase mt-0.5">
+                              {sub.label}
+                            </span>
+                            <span className="whitespace-pre-line">
+                              <LatexText text={sub.prompt} />
+                            </span>
+                          </label>
+                          <input
+                            id={`sub-answer-${currentQ.number}-${sub.label}`}
+                            type="text"
+                            placeholder={`Tulis jawaban bagian ${sub.label}...`}
+                            value={subValue}
+                            onChange={(e) =>
+                              handleSubAnswerChange(
+                                currentQ.number,
+                                sub.label,
+                                e.target.value
+                              )
+                            }
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor={`short-answer-${currentQ.number}`}
+                      className="block text-xs font-medium text-slate-500 mb-2"
+                    >
+                      Ketik jawaban singkatmu di bawah ini:
+                    </label>
+                    <input
+                      id={`short-answer-${currentQ.number}`}
+                      type="text"
+                      placeholder="Tulis jawaban..."
+                      value={
+                        typeof userAnswers[currentQ.number] === 'string'
+                          ? (userAnswers[currentQ.number] as string)
+                          : ''
+                      }
+                      onChange={(e) => handleAnswerChange(currentQ, e.target.value)}
+                      className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100"
+                    />
+                  </div>
+                ))}
 
               {/* Mode Latihan: Toggle Solution */}
               {mode === 'practice' && (
                 <div className="mt-6 pt-4 border-t border-slate-100">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const nextRevealed = !revealedSolutions[currentQ.number];
                       setRevealedSolutions((prev) => ({
                         ...prev,
-                        [currentQ.number]: !prev[currentQ.number],
-                      }))
-                    }
+                        [currentQ.number]: nextRevealed,
+                      }));
+                      if (nextRevealed && questionNeedsSolution(currentQ)) {
+                        void fetchSolutionForQuestion(currentQ.number);
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition cursor-pointer"
                   >
                     {revealedSolutions[currentQ.number] ? (
@@ -613,7 +880,12 @@ export function CbtEngine({
                   </button>
 
                   {revealedSolutions[currentQ.number] && (
-                    <AnswerComparisonBox question={currentQ} />
+                    <AnswerComparisonBox
+                      question={currentQ}
+                      isLoading={Boolean(solvingQuestions[currentQ.number])}
+                      error={solveErrors[currentQ.number] ?? null}
+                      onRetry={() => void fetchSolutionForQuestion(currentQ.number)}
+                    />
                   )}
                 </div>
               )}

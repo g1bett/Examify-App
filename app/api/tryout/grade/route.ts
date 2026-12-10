@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { Type, type Schema } from '@google/genai';
-import type { GradedDetail, Question, UserAnswer } from '@/types/examify';
+import type {
+  GradedDetail,
+  Question,
+  SubGradedDetail,
+  UserAnswer,
+} from '@/types/examify';
 import { createAdminClient } from '@/utils/supabase/admin';
 import {
   UUID_REGEX,
@@ -11,12 +16,13 @@ import {
 } from '@/lib/server/http';
 import { GEMINI_MODEL, getGeminiClient } from '@/lib/server/gemini';
 import { ensureUserProfile } from '@/lib/server/profile';
+import { ensureQuestionsSolvedAndCached } from '@/lib/server/tryout-solver';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 interface ShortAnswerItem {
-  number: number;
+  id: string;
   question: string;
   referenceAnswers: string[];
   userAnswer: string;
@@ -27,11 +33,11 @@ const SHORT_ANSWER_SCHEMA: Schema = {
   items: {
     type: Type.OBJECT,
     properties: {
-      number: { type: Type.INTEGER },
+      id: { type: Type.STRING },
       isCorrect: { type: Type.BOOLEAN },
     },
-    required: ['number', 'isCorrect'],
-    propertyOrdering: ['number', 'isCorrect'],
+    required: ['id', 'isCorrect'],
+    propertyOrdering: ['id', 'isCorrect'],
   },
 };
 
@@ -40,7 +46,7 @@ Untuk setiap item, tentukan apakah "userAnswer" BENAR dibandingkan "referenceAns
 - Anggap benar jika setara secara matematis/semantik: mis. "0.5" = "1/2" = "$\\frac{1}{2}$", "50%" = "0,5", perbedaan satuan yang setara, huruf besar/kecil, spasi, atau sinonim yang tepat.
 - Koma desimal (Indonesia) dan titik desimal dianggap sama.
 - Anggap salah jika nilai/konsep berbeda, tidak lengkap secara esensial, atau hanya tebakan umum.
-Kembalikan array JSON {number, isCorrect} untuk SETIAP item.`;
+Kembalikan array JSON {id, isCorrect} untuk SETIAP item menggunakan "id" yang persis sama.`;
 
 // ---------------------------------------------------------------------------
 // Answer helpers
@@ -60,6 +66,14 @@ function parseUserAnswers(value: unknown): Map<number, UserAnswer> {
         number,
         raw.filter((item): item is string => typeof item === 'string')
       );
+    } else if (isRecord(raw)) {
+      const subMap: Record<string, string> = {};
+      for (const [subKey, subVal] of Object.entries(raw)) {
+        if (typeof subVal === 'string') {
+          subMap[subKey] = subVal;
+        }
+      }
+      answers.set(number, subMap);
     }
   }
   return answers;
@@ -81,7 +95,17 @@ function toLetterSet(value: UserAnswer | null | undefined): string[] {
 
 function firstString(value: UserAnswer | null | undefined): string {
   if (Array.isArray(value)) return (value[0] ?? '').trim();
-  return (value ?? '').trim();
+  if (typeof value === 'string') return value.trim();
+  return '';
+}
+
+function asSubAnswerRecord(
+  value: UserAnswer | null | undefined
+): Record<string, string> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value;
+  }
+  return {};
 }
 
 function looseNormalize(value: string): string {
@@ -95,8 +119,8 @@ function looseNormalize(value: string): string {
 
 async function gradeShortAnswersWithAI(
   items: ShortAnswerItem[]
-): Promise<Map<number, boolean>> {
-  const results = new Map<number, boolean>();
+): Promise<Map<string, boolean>> {
+  const results = new Map<string, boolean>();
   if (items.length === 0) return results;
 
   try {
@@ -122,10 +146,10 @@ async function gradeShortAnswersWithAI(
       for (const entry of parsed) {
         if (
           isRecord(entry) &&
-          typeof entry.number === 'number' &&
+          typeof entry.id === 'string' &&
           typeof entry.isCorrect === 'boolean'
         ) {
-          results.set(entry.number, entry.isCorrect);
+          results.set(entry.id, entry.isCorrect);
         }
       }
     }
@@ -135,10 +159,10 @@ async function gradeShortAnswersWithAI(
 
   // Fallback for anything the AI did not return: strict normalized comparison.
   for (const item of items) {
-    if (!results.has(item.number)) {
+    if (!results.has(item.id)) {
       const user = looseNormalize(item.userAnswer);
       results.set(
-        item.number,
+        item.id,
         item.referenceAnswers.some((ref) => looseNormalize(ref) === user)
       );
     }
@@ -196,7 +220,23 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const questions = Array.isArray(tryout.questions) ? tryout.questions : [];
+  const rawQuestions = Array.isArray(tryout.questions) ? tryout.questions : [];
+  let questions: Question[] = rawQuestions;
+  try {
+    const solved = await ensureQuestionsSolvedAndCached(
+      admin,
+      tryout.id,
+      rawQuestions
+    );
+    questions = solved.questions;
+  } catch (error) {
+    console.error('[grade] Stage 2 solver failed:', error);
+    return jsonError(
+      'AI gagal menyiapkan kunci jawaban & pembahasan. Silakan kirim ulang.',
+      502
+    );
+  }
+
   const details = new Map<number, GradedDetail>();
   const shortAnswerItems: ShortAnswerItem[] = [];
 
@@ -216,6 +256,49 @@ export async function POST(request: NextRequest) {
         given.length > 0 &&
         given.length === expected.length &&
         given.every((letter, i) => letter === expected[i]);
+    } else if (
+      Array.isArray(question.sub_questions) &&
+      question.sub_questions.length > 0
+    ) {
+      const subRecord = asSubAnswerRecord(userAnswer);
+      const subDetails: SubGradedDetail[] = [];
+
+      for (const sub of question.sub_questions) {
+        const given = (subRecord[sub.label] ?? '').trim();
+        const subCorrectAnswer =
+          sub.file_answer && sub.file_answer.trim().length > 0
+            ? sub.file_answer
+            : sub.ai_answer;
+
+        if (given.length > 0) {
+          const references = [sub.file_answer, sub.ai_answer]
+            .filter((ref): ref is string => typeof ref === 'string' && ref.trim().length > 0)
+            .map((ref) => ref.trim());
+          shortAnswerItems.push({
+            id: `${question.number}:${sub.label}`,
+            question: `${question.question_text}\n\nBagian ${sub.label}: ${sub.prompt}`,
+            referenceAnswers: [...new Set(references)],
+            userAnswer: given.slice(0, 2000),
+          });
+        }
+
+        subDetails.push({
+          label: sub.label,
+          isCorrect: false,
+          userAnswer: given.length > 0 ? given : null,
+          correctAnswer: subCorrectAnswer,
+        });
+      }
+
+      details.set(question.number, {
+        number: question.number,
+        type: question.type,
+        isCorrect: false,
+        userAnswer: Object.keys(subRecord).length > 0 ? subRecord : null,
+        correctAnswer,
+        subDetails,
+      });
+      continue;
     } else {
       const given = firstString(userAnswer);
       if (given.length > 0) {
@@ -224,7 +307,7 @@ export async function POST(request: NextRequest) {
           .map((ref) => ref.trim())
           .filter(Boolean);
         shortAnswerItems.push({
-          number: question.number,
+          id: String(question.number),
           question: question.question_text,
           referenceAnswers: [...new Set(references)],
           userAnswer: given.slice(0, 2000),
@@ -242,16 +325,37 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // Batch all non-empty short answers into ONE Gemini call
+  // Batch all non-empty short answers (including every subquestion) into ONE Gemini call
   const shortResults = await gradeShortAnswersWithAI(shortAnswerItems);
-  for (const [number, isCorrect] of shortResults) {
-    const detail = details.get(number);
-    if (detail) detail.isCorrect = isCorrect;
+  for (const [id, isCorrect] of shortResults) {
+    if (id.includes(':')) {
+      const [numStr, subLabel] = id.split(':');
+      const detail = details.get(Number(numStr));
+      const subDetail = detail?.subDetails?.find((s) => s.label === subLabel);
+      if (subDetail) subDetail.isCorrect = isCorrect;
+    } else {
+      const detail = details.get(Number(id));
+      if (detail) detail.isCorrect = isCorrect;
+    }
   }
 
+  // Finalize per-subquestion scoring: each subquestion counts as 1 graded item
   const gradedDetails = [...details.values()].sort((a, b) => a.number - b.number);
-  const totalQuestions = gradedDetails.length;
-  const correctCount = gradedDetails.filter((d) => d.isCorrect).length;
+  let totalQuestions = 0;
+  let correctCount = 0;
+
+  for (const detail of gradedDetails) {
+    if (detail.subDetails && detail.subDetails.length > 0) {
+      const subCorrect = detail.subDetails.filter((s) => s.isCorrect).length;
+      detail.isCorrect = subCorrect === detail.subDetails.length;
+      totalQuestions += detail.subDetails.length;
+      correctCount += subCorrect;
+    } else {
+      totalQuestions += 1;
+      if (detail.isCorrect) correctCount += 1;
+    }
+  }
+
   const scorePercentage =
     totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
 
@@ -278,5 +382,6 @@ export async function POST(request: NextRequest) {
     totalQuestions,
     attemptId: attempt.id,
     gradedDetails,
+    questions,
   });
 }

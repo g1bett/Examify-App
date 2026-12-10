@@ -9,7 +9,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { Tryout } from '@/types/examify';
+import type { PendingImageCrop, Tryout } from '@/types/examify';
+import { cropPendingImagesFromFile } from '@/lib/client/crop-question-images';
 import { useDashboard } from './DashboardContext';
 
 interface AddTryoutModalProps {
@@ -18,20 +19,30 @@ interface AddTryoutModalProps {
   onCreated: (tryout: Tryout, remainingCredits: number | null) => void;
 }
 
-const MAX_FILE_SIZE = 4 * 1024 * 1024; // 4 MB
+const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const DOCX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
   'application/pdf',
+  DOCX_MIME_TYPE,
 ]);
+const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx'];
 
-const LOADING_STEPS = [
-  'Membaca dokumen & gambar soal...',
-  'Mengidentifikasi tipe soal (PG, Kompleks, Isian)...',
-  'Menyusun kunci jawaban & pembahasan AI...',
-  'Menyimpan paket tryout ke akunmu...',
-];
+function isSupportedUploadFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase().trim();
+  if (ALLOWED_MIME_TYPES.has(mime)) return true;
+  const name = (file.name || '').toLowerCase().trim();
+  return ALLOWED_EXTENSIONS.some((ext) => name.endsWith(ext));
+}
+
+interface GenerateDonePayload {
+  tryout: Tryout;
+  remainingCredits: number | null;
+  pendingCrops?: PendingImageCrop[];
+}
 
 const SAMPLE_RAW_EXAM_TEXT = `1. Jika 2x + 5 = 17, maka nilai x adalah...
 A. 4
@@ -66,28 +77,27 @@ export function AddTryoutModal({
   const [rawQuestionText, setRawQuestionText] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [loadingStepIndex, setLoadingStepIndex] = useState(0);
+  const [progressMessage, setProgressMessage] = useState(
+    'Menyiapkan dokumen soal...'
+  );
+  const [progressMeta, setProgressMeta] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  const clearLoadingTimers = () => {
-    timersRef.current.forEach((timer) => clearTimeout(timer));
-    timersRef.current = [];
-  };
 
   useEffect(() => {
     if (!isOpen) {
-      clearLoadingTimers();
       setUploadedFile(null);
       setRawQuestionText('');
       setErrorMessage(null);
       setIsDragging(false);
       setIsGenerating(false);
-      setLoadingStepIndex(0);
+      setProgressMessage('Menyiapkan dokumen soal...');
+      setProgressMeta(null);
     }
-    return () => clearLoadingTimers();
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -98,14 +108,14 @@ export function AddTryoutModal({
       setUploadedFile(null);
       return;
     }
-    if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    if (!isSupportedUploadFile(file)) {
       setErrorMessage(
-        'Format file tidak didukung. Gunakan JPG, PNG, WEBP, atau PDF.'
+        'Format file tidak didukung. Gunakan JPG, PNG, WEBP, PDF, atau DOCX.'
       );
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      setErrorMessage('Ukuran file maksimal 4 MB.');
+      setErrorMessage('Ukuran file maksimal 25 MB.');
       return;
     }
     setUploadedFile(file);
@@ -129,7 +139,7 @@ export function AddTryoutModal({
     }
 
     if (uploadedFile && uploadedFile.size > MAX_FILE_SIZE) {
-      setErrorMessage('Ukuran file maksimal 4 MB.');
+      setErrorMessage('Ukuran file maksimal 25 MB.');
       return;
     }
 
@@ -141,48 +151,234 @@ export function AddTryoutModal({
     }
 
     setIsGenerating(true);
-    setLoadingStepIndex(0);
-    clearLoadingTimers();
-
-    timersRef.current = [
-      setTimeout(() => setLoadingStepIndex(1), 1500),
-      setTimeout(() => setLoadingStepIndex(2), 3500),
-      setTimeout(() => setLoadingStepIndex(3), 6500),
-    ];
+    setProgressMessage('Menyiapkan dokumen soal...');
+    setProgressMeta(null);
 
     try {
-      const formData = new FormData();
-      if (uploadedFile) formData.append('file', uploadedFile);
-      if (trimmedText) formData.append('rawText', trimmedText);
+      let storagePath: string | null = null;
 
-      const res = await fetch('/api/tryout/generate', {
-        method: 'POST',
-        body: formData,
-      });
+      // 1. Upload file directly to Supabase Storage via Signed URL (bypasses 4.5 MB body limit)
+      if (uploadedFile) {
+        setProgressMessage('Mengunggah file ke penyimpanan cloud...');
+        const urlRes = await fetch('/api/tryout/upload-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: uploadedFile.name,
+            mimeType: uploadedFile.type || 'application/octet-stream',
+            fileSize: uploadedFile.size,
+          }),
+        });
 
-      const data = await res.json().catch(() => null);
+        const urlData = await urlRes.json().catch(() => null);
 
-      if (res.status === 402) {
-        showToast(
-          data?.error || 'Kuota kamu habis. Silakan beli kuota terlebih dahulu.',
-          'error'
-        );
-        onClose();
-        openTopUpModal();
-        return;
+        if (urlRes.status === 402) {
+          showToast(
+            urlData?.error || 'Kuota kamu habis. Silakan beli kuota terlebih dahulu.',
+            'error'
+          );
+          onClose();
+          openTopUpModal();
+          return;
+        }
+
+        if (!urlRes.ok || !urlData?.signedUrl || !urlData?.path) {
+          const msg =
+            urlData?.error || 'Gagal menyiapkan unggahan file. Silakan coba lagi.';
+          setErrorMessage(msg);
+          showToast(msg, 'error');
+          return;
+        }
+
+        const putRes = await fetch(urlData.signedUrl as string, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': uploadedFile.type || 'application/octet-stream',
+          },
+          body: uploadedFile,
+        });
+
+        if (!putRes.ok) {
+          const msg = 'Gagal mengunggah file ke penyimpanan. Silakan coba lagi.';
+          setErrorMessage(msg);
+          showToast(msg, 'error');
+          return;
+        }
+
+        storagePath = urlData.path as string;
       }
 
-      if (!res.ok || !data?.tryout) {
-        const msg =
-          data?.error || 'Gagal memproses soal dengan AI. Silakan coba lagi.';
+      // 2. Call /api/tryout/generate with SSE streaming for real-time progress
+      setProgressMessage('Memulai ekstraksi soal dengan AI...');
+      const res = await fetch('/api/tryout/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify({
+          storagePath,
+          fileName: uploadedFile?.name ?? '',
+          mimeType: uploadedFile?.type ?? '',
+          rawText: trimmedText,
+        }),
+      });
+
+      const responseContentType = (
+        res.headers.get('content-type') || ''
+      ).toLowerCase();
+
+      let donePayload: GenerateDonePayload | null = null;
+
+      if (responseContentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let streamError: { error: string; status: number } | null = null;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const rawEvents = buffer.split('\n\n');
+          buffer = rawEvents.pop() ?? '';
+
+          for (const rawEvent of rawEvents) {
+            const lines = rawEvent.split('\n');
+            let eventName = 'message';
+            let dataStr = '';
+            for (const line of lines) {
+              if (line.startsWith('event:')) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith('data:')) {
+                dataStr += line.slice(5).trim();
+              }
+            }
+            if (!dataStr) continue;
+
+            try {
+              const payload = JSON.parse(dataStr);
+              if (eventName === 'progress') {
+                if (typeof payload.message === 'string') {
+                  setProgressMessage(payload.message);
+                }
+                if (
+                  typeof payload.current === 'number' &&
+                  typeof payload.total === 'number' &&
+                  payload.total > 1
+                ) {
+                  setProgressMeta({
+                    current: payload.current,
+                    total: payload.total,
+                  });
+                }
+              } else if (eventName === 'done') {
+                donePayload = payload as GenerateDonePayload;
+              } else if (eventName === 'error') {
+                streamError = {
+                  error:
+                    typeof payload.error === 'string'
+                      ? payload.error
+                      : 'AI gagal memproses soal.',
+                  status:
+                    typeof payload.status === 'number' ? payload.status : 502,
+                };
+              }
+            } catch {
+              // Ignore malformed SSE chunk
+            }
+          }
+        }
+
+        if (streamError) {
+          if (streamError.status === 402) {
+            showToast(streamError.error, 'error');
+            onClose();
+            openTopUpModal();
+            return;
+          }
+          setErrorMessage(streamError.error);
+          showToast(streamError.error, 'error');
+          return;
+        }
+      } else {
+        const data = await res.json().catch(() => null);
+        if (res.status === 402) {
+          showToast(
+            data?.error || 'Kuota kamu habis. Silakan beli kuota terlebih dahulu.',
+            'error'
+          );
+          onClose();
+          openTopUpModal();
+          return;
+        }
+        if (!res.ok || !data?.tryout) {
+          const msg =
+            data?.error || 'Gagal memproses soal dengan AI. Silakan coba lagi.';
+          setErrorMessage(msg);
+          showToast(msg, 'error');
+          return;
+        }
+        donePayload = data as GenerateDonePayload;
+      }
+
+      if (!donePayload?.tryout) {
+        const msg = 'Gagal memproses soal dengan AI. Silakan coba lagi.';
         setErrorMessage(msg);
         showToast(msg, 'error');
         return;
       }
 
+      let finalTryout = donePayload.tryout;
+      const pendingCrops = Array.isArray(donePayload.pendingCrops)
+        ? donePayload.pendingCrops
+        : [];
+
+      // 3. Crop detected diagrams / option images from PDF or photo and upload to Storage
+      if (uploadedFile && pendingCrops.length > 0) {
+        setProgressMeta(null);
+        setProgressMessage(
+          `Memotong & mengunggah ${pendingCrops.length} gambar diagram soal...`
+        );
+        try {
+          const croppedItems = await cropPendingImagesFromFile(
+            uploadedFile,
+            pendingCrops
+          );
+          if (croppedItems.length > 0) {
+            const imgFormData = new FormData();
+            imgFormData.append('tryoutId', finalTryout.id);
+            const manifest = croppedItems.map((item, idx) => {
+              const field = `crop_${idx}`;
+              imgFormData.append(field, item.blob, `${field}.png`);
+              return {
+                field,
+                questionNumber: item.questionNumber,
+                target: item.target,
+              };
+            });
+            imgFormData.append('manifest', JSON.stringify(manifest));
+
+            const uploadRes = await fetch('/api/tryout/upload-images', {
+              method: 'POST',
+              body: imgFormData,
+            });
+            const uploadData = await uploadRes.json().catch(() => null);
+            if (uploadRes.ok && uploadData?.tryout) {
+              finalTryout = uploadData.tryout as Tryout;
+            }
+          }
+        } catch (cropErr) {
+          console.warn('[AddTryoutModal] Diagram cropping skipped:', cropErr);
+        }
+      }
+
       onCreated(
-        data.tryout as Tryout,
-        typeof data.remainingCredits === 'number' ? data.remainingCredits : null
+        finalTryout,
+        typeof donePayload.remainingCredits === 'number'
+          ? donePayload.remainingCredits
+          : null
       );
       onClose();
     } catch {
@@ -190,7 +386,6 @@ export function AddTryoutModal({
       setErrorMessage(msg);
       showToast(msg, 'error');
     } finally {
-      clearLoadingTimers();
       setIsGenerating(false);
     }
   };
@@ -232,24 +427,30 @@ export function AddTryoutModal({
             <Loader2 className="w-9 h-9 text-[#2563EB] animate-spin mx-auto" />
             <div className="space-y-1">
               <div className="text-sm font-semibold text-slate-800">
-                {LOADING_STEPS[loadingStepIndex]}
+                {progressMessage}
               </div>
               <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                AI sedang memetakan soal ke dalam template CBT Examify. Mohon tunggu sebentar...
+                AI sedang memetakan soal ke dalam template CBT Examify. Untuk modul tebal, halaman diproses bertahap agar hasil tetap akurat.
               </p>
             </div>
-            <div className="flex items-center justify-center gap-1.5 pt-2">
-              {LOADING_STEPS.map((_, idx) => (
-                <span
-                  key={idx}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    idx <= loadingStepIndex
-                      ? 'w-6 bg-[#2563EB]'
-                      : 'w-2 bg-slate-200'
-                  }`}
-                />
-              ))}
-            </div>
+            {progressMeta && progressMeta.total > 1 && (
+              <div className="max-w-xs mx-auto pt-1 space-y-1.5">
+                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#2563EB] rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((progressMeta.current / progressMeta.total) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  Bagian {progressMeta.current} dari {progressMeta.total}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -262,7 +463,7 @@ export function AddTryoutModal({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Unggah Foto Kertas Soal atau PDF (Maks. 4 MB)
+                Unggah Foto Soal, PDF, atau Word DOCX (Maks. 25 MB)
               </label>
 
               {uploadedFile ? (
@@ -308,15 +509,15 @@ export function AddTryoutModal({
                 >
                   <Upload className="w-5 h-5 text-[#2563EB] mb-1.5" />
                   <span className="text-xs font-medium text-slate-700 text-center">
-                    Pilih atau seret file gambar (JPG/PNG/WEBP) atau PDF
+                    Pilih atau seret file gambar (JPG/PNG/WEBP), PDF, atau DOCX
                   </span>
                   <span className="text-[11px] text-slate-400 mt-0.5">
-                    Maksimal 4 MB
+                    Maksimal 25 MB · Mendukung modul banyak halaman &amp; gambar
                   </span>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     className="hidden"
                     onChange={(e) =>
                       validateAndSelectFile(e.target.files?.[0] ?? null)

@@ -14,7 +14,10 @@
     "@supabase/supabase-js": "latest",
     "katex": "latest",
     "lucide-react": "latest",
+    "mammoth": "^1.13.1",
     "next": "latest",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "latest",
     "react-dom": "latest"
   },
