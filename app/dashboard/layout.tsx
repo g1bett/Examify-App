@@ -41,20 +41,29 @@ export default async function DashboardLayout({
   const metadataAvatar =
     typeof user.user_metadata?.avatar_url === 'string'
       ? user.user_metadata.avatar_url
-      : null;
+      : typeof user.user_metadata?.picture === 'string'
+        ? user.user_metadata.picture
+        : null;
+
+  const metadataFullName =
+    typeof user.user_metadata?.full_name === 'string' &&
+    user.user_metadata.full_name.trim()
+      ? user.user_metadata.full_name.trim()
+      : typeof user.user_metadata?.name === 'string' &&
+          user.user_metadata.name.trim()
+        ? user.user_metadata.name.trim()
+        : null;
 
   const profile: Profile = profileData
     ? {
         ...profileData,
+        full_name: profileData.full_name?.trim() || metadataFullName,
         avatar_url: profileData.avatar_url ?? metadataAvatar,
       }
     : {
         id: user.id,
         email: user.email ?? '',
-        full_name:
-          typeof user.user_metadata?.full_name === 'string'
-            ? user.user_metadata.full_name
-            : null,
+        full_name: metadataFullName,
         avatar_url: metadataAvatar,
         credits: 2,
         created_at: user.created_at,

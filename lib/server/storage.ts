@@ -115,7 +115,7 @@ export async function ensureTryoutUploadsBucket(
     TRYOUT_UPLOADS_BUCKET,
     {
       public: false,
-      fileSizeLimit: 25 * 1024 * 1024, // 25 MB
+      fileSizeLimit: 5 * 1024 * 1024, // 5 MB
     }
   );
 

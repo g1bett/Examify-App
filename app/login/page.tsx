@@ -6,16 +6,22 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
 import { Logo } from '@/components/Logo';
+import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get('next');
+  const oauthError = searchParams.get('error');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(
+    oauthError === 'oauth_failed'
+      ? 'Gagal masuk dengan Google. Silakan coba lagi.'
+      : null
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,6 +84,24 @@ function LoginForm() {
             <span>{errorMsg}</span>
           </div>
         )}
+
+        <GoogleAuthButton
+          label="Lanjutkan dengan Google"
+          nextPath={nextPath}
+          disabled={isLoading}
+          onError={setErrorMsg}
+        />
+
+        <div className="relative my-5">
+          <div className="absolute inset-0 flex items-center" aria-hidden="true">
+            <div className="w-full border-t border-slate-200" />
+          </div>
+          <div className="relative flex justify-center text-[11px]">
+            <span className="bg-white px-3 text-slate-400">
+              atau masuk dengan email
+            </span>
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>

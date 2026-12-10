@@ -19,7 +19,7 @@ interface AddTryoutModalProps {
   onCreated: (tryout: Tryout, remainingCredits: number | null) => void;
 }
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const ALLOWED_MIME_TYPES = new Set([
@@ -115,7 +115,7 @@ export function AddTryoutModal({
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      setErrorMessage('Ukuran file maksimal 25 MB.');
+      setErrorMessage('Ukuran file maksimal 5 MB.');
       return;
     }
     setUploadedFile(file);
@@ -139,7 +139,7 @@ export function AddTryoutModal({
     }
 
     if (uploadedFile && uploadedFile.size > MAX_FILE_SIZE) {
-      setErrorMessage('Ukuran file maksimal 25 MB.');
+      setErrorMessage('Ukuran file maksimal 5 MB.');
       return;
     }
 
@@ -463,7 +463,7 @@ export function AddTryoutModal({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Unggah Foto Soal, PDF, atau Word DOCX (Maks. 25 MB)
+                Unggah Foto Soal, PDF, atau Word DOCX (Maks. 5 MB)
               </label>
 
               {uploadedFile ? (
@@ -512,7 +512,7 @@ export function AddTryoutModal({
                     Pilih atau seret file gambar (JPG/PNG/WEBP), PDF, atau DOCX
                   </span>
                   <span className="text-[11px] text-slate-400 mt-0.5">
-                    Maksimal 25 MB · Mendukung modul banyak halaman &amp; gambar
+                    Maksimal 5 MB
                   </span>
                   <input
                     ref={fileInputRef}

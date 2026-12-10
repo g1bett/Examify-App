@@ -30,7 +30,7 @@ import {
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const MAX_RAW_TEXT_LENGTH = 200_000;
 const PDF_PAGES_PER_CHUNK = 12;
 const TEXT_CHARS_PER_CHUNK = 25_000;
@@ -461,9 +461,6 @@ export async function POST(request: NextRequest) {
       400
     );
   }
-  if (file && file.size > MAX_FILE_SIZE) {
-    return jsonError('Ukuran file maksimal 25 MB.', 400);
-  }
   if (storagePath && !storagePath.startsWith(`${user.id}/`)) {
     return jsonError('Akses file tidak valid.', 403);
   }
@@ -475,6 +472,9 @@ export async function POST(request: NextRequest) {
       'Format file tidak didukung. Gunakan JPG, PNG, WEBP, PDF, atau DOCX.',
       400
     );
+  }
+  if (file && file.size > MAX_FILE_SIZE) {
+    return jsonError('Ukuran file maksimal 5 MB.', 400);
   }
   if (rawText.length > MAX_RAW_TEXT_LENGTH) {
     return jsonError(
@@ -537,7 +537,7 @@ export async function POST(request: NextRequest) {
         fileBuffer = await downloadTryoutUpload(admin, storagePath);
         if (fileBuffer.length > MAX_FILE_SIZE) {
           await refundCredit();
-          return { ok: false, error: 'Ukuran file maksimal 25 MB.', status: 400 };
+          return { ok: false, error: 'Ukuran file maksimal 5 MB.', status: 400 };
         }
       } else if (file) {
         fileBuffer = Buffer.from(await file.arrayBuffer());

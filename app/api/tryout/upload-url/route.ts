@@ -11,7 +11,7 @@ import { createSignedTryoutUploadUrl } from '@/lib/server/storage';
 
 export const runtime = 'nodejs';
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -47,9 +47,6 @@ export async function POST(request: NextRequest) {
   if (!fileName || fileSize <= 0) {
     return jsonError('Metadata file tidak valid.', 400);
   }
-  if (fileSize > MAX_FILE_SIZE) {
-    return jsonError('Ukuran file maksimal 25 MB.', 400);
-  }
 
   const ext = resolveExtension(fileName, mimeType);
   if (!ext) {
@@ -57,6 +54,10 @@ export async function POST(request: NextRequest) {
       'Format file tidak didukung. Gunakan JPG, PNG, WEBP, PDF, atau DOCX.',
       400
     );
+  }
+
+  if (fileSize > MAX_FILE_SIZE) {
+    return jsonError('Ukuran file maksimal 5 MB.', 400);
   }
 
   const admin = createAdminClient();

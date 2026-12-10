@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
 import { Logo } from '@/components/Logo';
+import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -97,6 +98,27 @@ export default function RegisterPage() {
             <span>{successMsg}</span>
           </div>
         )}
+
+        <GoogleAuthButton
+          label="Daftar dengan Google"
+          mode="signup"
+          disabled={isLoading}
+          onError={(msg) => {
+            setSuccessMsg(null);
+            setErrorMsg(msg);
+          }}
+        />
+
+        <div className="relative my-5">
+          <div className="absolute inset-0 flex items-center" aria-hidden="true">
+            <div className="w-full border-t border-slate-200" />
+          </div>
+          <div className="relative flex justify-center text-[11px]">
+            <span className="bg-white px-3 text-slate-400">
+              atau daftar dengan email
+            </span>
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>

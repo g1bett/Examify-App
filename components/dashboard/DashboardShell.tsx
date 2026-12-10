@@ -46,6 +46,7 @@ export function DashboardShell({
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,6 +60,10 @@ export function DashboardShell({
     setProfile(initialProfile);
     setCredits(initialProfile.credits);
   }, [initialProfile]);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [profile.avatar_url]);
 
   useEffect(() => {
     return () => {
@@ -177,10 +182,12 @@ export function DashboardShell({
             onClick={() => setIsMobileOpen(false)}
             className="flex items-center gap-2.5 min-w-0 group"
           >
-            {profile.avatar_url ? (
+            {profile.avatar_url && !avatarLoadFailed ? (
               <img
                 src={profile.avatar_url}
                 alt={displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarLoadFailed(true)}
                 className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
               />
             ) : (

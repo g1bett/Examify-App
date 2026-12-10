@@ -30,24 +30,34 @@ export async function ensureUserProfile(
     };
   }
 
-  if (existing) {
-    const metadataAvatar =
-      typeof user.user_metadata?.avatar_url === 'string'
-        ? user.user_metadata.avatar_url
+  const metadataAvatar =
+    typeof user.user_metadata?.avatar_url === 'string'
+      ? user.user_metadata.avatar_url
+      : typeof user.user_metadata?.picture === 'string'
+        ? user.user_metadata.picture
         : null;
+
+  const metadataFullName =
+    typeof user.user_metadata?.full_name === 'string' &&
+    user.user_metadata.full_name.trim()
+      ? user.user_metadata.full_name.trim()
+      : typeof user.user_metadata?.name === 'string' &&
+          user.user_metadata.name.trim()
+        ? user.user_metadata.name.trim()
+        : '';
+
+  if (existing) {
     return {
       profile: {
         ...existing,
+        full_name: existing.full_name?.trim() || metadataFullName || null,
         avatar_url: existing.avatar_url ?? metadataAvatar,
       },
       error: null,
     };
   }
 
-  const fullName =
-    typeof user.user_metadata?.full_name === 'string'
-      ? user.user_metadata.full_name.trim()
-      : '';
+  const fullName = metadataFullName;
 
   const { error: upsertError } = await admin.from('profiles').upsert(
     {

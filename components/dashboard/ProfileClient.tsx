@@ -28,12 +28,17 @@ export function ProfileClient() {
   const [isSavingName, setIsSavingName] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isRemovingAvatar, setIsRemovingAvatar] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFullName(profile.full_name ?? '');
   }, [profile.full_name]);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [profile.avatar_url]);
 
   const displayName =
     profile.full_name?.trim() || profile.email.split('@')[0] || 'Pengguna';
@@ -182,10 +187,12 @@ export function ProfileClient() {
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-5">
           <div className="relative w-20 h-20 shrink-0">
-            {profile.avatar_url ? (
+            {profile.avatar_url && !avatarLoadFailed ? (
               <img
                 src={profile.avatar_url}
                 alt={displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarLoadFailed(true)}
                 className="w-20 h-20 rounded-full object-cover border border-slate-200 bg-slate-50"
               />
             ) : (

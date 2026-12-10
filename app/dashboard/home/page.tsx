@@ -4,7 +4,7 @@ const STEPS = [
   {
     step: 1,
     title: 'Siapkan File atau Teks Soal',
-    desc: 'Ambil foto kertas soal latihanmu (JPG/PNG/WEBP), siapkan PDF (maks. 4 MB), atau tempel teks soal secara langsung.',
+    desc: 'Ambil foto kertas soal latihanmu (JPG/PNG/WEBP), siapkan PDF (maks. 5 MB), atau tempel teks soal secara langsung.',
   },
   {
     step: 2,

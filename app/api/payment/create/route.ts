@@ -25,6 +25,16 @@ const SERVER_PACKAGES: Record<QuotaPackageType, ServerQuotaPackage> = {
   '20_quota': { quota: 20, amount: 40000, label: '20 Kuota JadiKuis' },
 };
 
+// Exclude Virtual Account, Credit/Debit Card, Kredivo, and PayLater channels.
+const ENABLED_PAYMENTS = [
+  'other_qris',
+  'gopay',
+  'shopeepay',
+  'dana',
+  'indomaret',
+  'alfamart',
+] as const;
+
 function isQuotaPackageType(value: unknown): value is QuotaPackageType {
   return typeof value === 'string' && value in SERVER_PACKAGES;
 }
@@ -117,6 +127,7 @@ export async function POST(request: NextRequest) {
           first_name: customerName.slice(0, 50),
           email: customerEmail,
         },
+        enabled_payments: ENABLED_PAYMENTS,
       }),
     });
 
