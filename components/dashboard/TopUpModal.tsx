@@ -187,7 +187,7 @@ export function TopUpModal({
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 mb-1">
               <Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span>Top Up Kuota Examify</span>
+              <span>Top Up Kuota JadiKuis</span>
             </div>
             <h2 className="text-lg font-bold text-slate-900">Beli Kuota Tryout</h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -221,7 +221,7 @@ export function TopUpModal({
                 onClick={() => setSelectedPkg(pkg.id)}
                 className={`w-full text-left p-4 rounded-xl border transition flex items-center justify-between gap-3 cursor-pointer ${
                   isSelected
-                    ? 'border-[#2563EB] bg-blue-50/50 ring-2 ring-blue-100'
+                    ? 'border-[#1D63FF] bg-blue-50/50 ring-2 ring-blue-100'
                     : 'border-slate-200/80 hover:border-slate-300 hover:bg-slate-50/70'
                 }`}
               >
@@ -241,7 +241,7 @@ export function TopUpModal({
                   </p>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-sm font-bold text-[#2563EB]">
+                  <div className="text-sm font-bold text-[#1D63FF]">
                     {formatRupiah(pkg.amount)}
                   </div>
                 </div>
@@ -254,7 +254,7 @@ export function TopUpModal({
           type="button"
           onClick={handleCheckout}
           disabled={isLoading}
-          className="w-full py-2.5 px-4 text-sm font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full py-2.5 px-4 text-sm font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           {isLoading ? (
             <Loader2 className="w-4 h-4 animate-spin" />

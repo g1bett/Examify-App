@@ -30,7 +30,7 @@ export default function DashboardHomePage() {
 
       <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-6">
         <h2 className="text-sm font-semibold text-slate-800 mb-4">
-          Cara Menggunakan Examify
+          Cara Menggunakan JadiKuis
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -39,7 +39,7 @@ export default function DashboardHomePage() {
               key={item.step}
               className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200/60"
             >
-              <div className="w-7 h-7 rounded-lg bg-blue-100 text-[#2563EB] flex items-center justify-center text-xs font-bold mb-2.5">
+              <div className="w-7 h-7 rounded-lg bg-blue-100 text-[#1D63FF] flex items-center justify-center text-xs font-bold mb-2.5">
                 {item.step}
               </div>
               <h3 className="text-sm font-semibold text-slate-800">

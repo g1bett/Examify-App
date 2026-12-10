@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
-const inter = Inter({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-geist-sans",
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-plus-jakarta",
 });
 
 export const metadata: Metadata = {
-  title: "Examify — AI-Powered Tryout & CBT Platform",
+  title: "JadiKuis",
   description:
-    "Ubah foto kertas & dokumen soal menjadi simulasi tryout CBT berbasis AI dalam hitungan detik.",
+    "Ubah foto kertas & dokumen soal menjadi kuis dan simulasi tryout CBT interaktif berbasis AI dalam hitungan detik.",
 };
 
 export default function RootLayout({
@@ -21,7 +22,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className={`${inter.variable} antialiased bg-slate-50 text-slate-900`}>
+      <body
+        className={`${plusJakartaSans.variable} antialiased bg-slate-50 text-[#0F172A]`}
+      >
         {children}
       </body>
     </html>

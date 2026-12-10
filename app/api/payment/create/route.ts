@@ -20,9 +20,9 @@ interface ServerQuotaPackage {
 
 // Strict server-side pricing table — never trust client-supplied prices.
 const SERVER_PACKAGES: Record<QuotaPackageType, ServerQuotaPackage> = {
-  '1_quota': { quota: 1, amount: 4000, label: '1 Kuota Examify' },
-  '10_quota': { quota: 10, amount: 25000, label: '10 Kuota Examify' },
-  '20_quota': { quota: 20, amount: 40000, label: '20 Kuota Examify' },
+  '1_quota': { quota: 1, amount: 4000, label: '1 Kuota JadiKuis' },
+  '10_quota': { quota: 10, amount: 25000, label: '10 Kuota JadiKuis' },
+  '20_quota': { quota: 20, amount: 40000, label: '20 Kuota JadiKuis' },
 };
 
 function isQuotaPackageType(value: unknown): value is QuotaPackageType {
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
 
   const pkg = SERVER_PACKAGES[packageType];
   const randomSuffix = randomBytes(2).toString('hex').toUpperCase();
-  const orderId = `EXAMIFY-${user.id.slice(0, 6).toUpperCase()}-${Date.now()}-${randomSuffix}`;
+  const orderId = `JADIKUIS-${user.id.slice(0, 6).toUpperCase()}-${Date.now()}-${randomSuffix}`;
 
   const admin = createAdminClient();
 
@@ -71,9 +71,9 @@ export async function POST(request: NextRequest) {
     return jsonError(profileError || 'Profil pengguna tidak ditemukan.', 500);
   }
 
-  const customerEmail = profile.email || user.email || 'user@examify.id';
+  const customerEmail = profile.email || user.email || 'user@jadikuis.id';
   const customerName =
-    profile.full_name?.trim() || customerEmail.split('@')[0] || 'Pengguna Examify';
+    profile.full_name?.trim() || customerEmail.split('@')[0] || 'Pengguna JadiKuis';
 
   // 4. Insert pending transaction record
   const { error: insertError } = await admin.from('transactions').insert({

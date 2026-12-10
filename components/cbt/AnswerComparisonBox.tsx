@@ -45,7 +45,7 @@ export function AnswerComparisonBox({
     return (
       <div className="mt-5 rounded-xl border border-slate-200/80 bg-slate-50/90 p-4 text-sm space-y-3">
         {isLoading ? (
-          <div className="flex items-center gap-2 text-xs text-[#2563EB] py-2">
+          <div className="flex items-center gap-2 text-xs text-[#1D63FF] py-2">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" />
             <span>
               AI sedang mengerjakan &amp; menyusun pembahasan setiap subsoal...
@@ -80,7 +80,7 @@ export function AnswerComparisonBox({
                   className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-2"
                 >
                   <div className="flex items-baseline gap-2">
-                    <span className="text-xs font-bold uppercase bg-blue-50 text-[#2563EB] px-2 py-0.5 rounded-md shrink-0">
+                    <span className="text-xs font-bold uppercase bg-blue-50 text-[#1D63FF] px-2 py-0.5 rounded-md shrink-0">
                       Bagian {sub.label}
                     </span>
                     <div className="text-xs text-slate-600 leading-relaxed">
@@ -148,7 +148,7 @@ export function AnswerComparisonBox({
       </div>
 
       {isLoading ? (
-        <div className="pt-2.5 border-t border-slate-200/70 flex items-center gap-2 text-xs text-[#2563EB] py-2">
+        <div className="pt-2.5 border-t border-slate-200/70 flex items-center gap-2 text-xs text-[#1D63FF] py-2">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
           <span>AI sedang mengerjakan &amp; menyusun pembahasan soal ini...</span>
         </div>

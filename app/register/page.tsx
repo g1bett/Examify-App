@@ -3,8 +3,9 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Sparkles, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
+import { Logo } from '@/components/Logo';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -67,24 +68,21 @@ export default function RegisterPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/70 shadow-sm p-7">
-        <div className="flex items-center justify-between mb-6">
-          <Link href="/" className="inline-flex items-center gap-2">
-            <span className="text-lg font-bold tracking-tight text-slate-900">
-              Examify
-            </span>
-            <Sparkles className="w-4 h-4 text-[#2563EB]" />
+        <div className="flex flex-col items-center text-center mb-6">
+          <Link href="/" aria-label="JadiKuis Beranda" className="mb-3">
+            <Logo orientation="stacked" iconSize={52} textClassName="text-2xl" />
           </Link>
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 mb-3">
             +2 Kuota Gratis
           </span>
-        </div>
 
-        <h1 className="text-xl font-semibold text-slate-900 mb-1">
-          Buat Akun Baru
-        </h1>
-        <p className="text-xs text-slate-500 mb-5">
-          Daftar sekarang dan langsung dapatkan 2 kuota tryout gratis.
-        </p>
+          <h1 className="text-xl font-semibold text-[#0F172A] mb-1">
+            Buat Akun Baru
+          </h1>
+          <p className="text-xs text-slate-500">
+            Daftar sekarang dan langsung dapatkan 2 kuota tryout gratis.
+          </p>
+        </div>
 
         {errorMsg && (
           <div className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200/80 px-3.5 py-2.5 text-xs text-red-700">
@@ -116,7 +114,7 @@ export default function RegisterPage() {
               placeholder="Contoh: Sukindi Jagung"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 transition"
+              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D63FF] focus:ring-2 focus:ring-blue-100 transition"
             />
           </div>
 
@@ -135,7 +133,7 @@ export default function RegisterPage() {
               placeholder="nama@email.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 transition"
+              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D63FF] focus:ring-2 focus:ring-blue-100 transition"
             />
           </div>
 
@@ -155,14 +153,14 @@ export default function RegisterPage() {
               placeholder="Minimal 6 karakter"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 transition"
+              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D63FF] focus:ring-2 focus:ring-blue-100 transition"
             />
           </div>
 
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-2.5 text-sm font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
+            className="w-full py-2.5 text-sm font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
             {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>
@@ -175,7 +173,7 @@ export default function RegisterPage() {
           Sudah punya akun?{' '}
           <Link
             href="/login"
-            className="text-[#2563EB] font-semibold hover:underline"
+            className="text-[#1D63FF] font-semibold hover:underline"
           >
             Masuk
           </Link>

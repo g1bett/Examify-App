@@ -234,14 +234,14 @@ export function TryoutDetailModal({
                   }}
                   maxLength={120}
                   disabled={isSavingRename}
-                  className="flex-1 min-w-0 px-3 py-1.5 text-sm font-semibold rounded-xl border border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  className="flex-1 min-w-0 px-3 py-1.5 text-sm font-semibold rounded-xl border border-[#1D63FF] focus:outline-none focus:ring-2 focus:ring-blue-100"
                   autoFocus
                 />
                 <button
                   type="button"
                   onClick={handleSaveRename}
                   disabled={isSavingRename}
-                  className="px-3 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl transition disabled:opacity-60"
+                  className="px-3 py-1.5 text-xs font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl transition disabled:opacity-60"
                 >
                   {isSavingRename ? '...' : 'Simpan'}
                 </button>
@@ -254,7 +254,7 @@ export function TryoutDetailModal({
                 <button
                   type="button"
                   onClick={() => setIsRenaming(true)}
-                  className="p-1 text-slate-400 hover:text-[#2563EB] rounded-lg transition shrink-0 mt-0.5"
+                  className="p-1 text-slate-400 hover:text-[#1D63FF] rounded-lg transition shrink-0 mt-0.5"
                   title="Rename Tryout"
                   aria-label="Rename Tryout"
                 >
@@ -282,7 +282,7 @@ export function TryoutDetailModal({
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-                <Share2 className="w-3 h-3 text-[#2563EB]" />
+                <Share2 className="w-3 h-3 text-[#1D63FF]" />
                 <span>Kode Share 6 Digit</span>
               </div>
               <div className="text-sm font-mono font-bold tracking-widest text-slate-900 mt-0.5">
@@ -336,14 +336,14 @@ export function TryoutDetailModal({
           <button
             type="button"
             onClick={handleStartPractice}
-            className="w-full flex items-center justify-between p-3.5 rounded-xl border border-slate-200 hover:border-[#2563EB] hover:bg-blue-50/40 transition text-left group cursor-pointer"
+            className="w-full flex items-center justify-between p-3.5 rounded-xl border border-slate-200 hover:border-[#1D63FF] hover:bg-blue-50/40 transition text-left group cursor-pointer"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D63FF] flex items-center justify-center shrink-0">
                 <BookOpen className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-sm font-semibold text-slate-900 group-hover:text-[#2563EB]">
+                <div className="text-sm font-semibold text-slate-900 group-hover:text-[#1D63FF]">
                   Mode Latihan
                 </div>
                 <div className="text-[11px] text-slate-500">
@@ -358,7 +358,7 @@ export function TryoutDetailModal({
             <button
               type="button"
               onClick={() => setShowDurationPicker(true)}
-              className="w-full flex items-center justify-between p-3.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white transition text-left shadow-sm cursor-pointer"
+              className="w-full flex items-center justify-between p-3.5 rounded-xl bg-[#1D63FF] hover:bg-blue-700 text-white transition text-left shadow-sm cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
@@ -392,13 +392,13 @@ export function TryoutDetailModal({
                     const parsed = Number(e.target.value);
                     setExamDurationInput(Number.isNaN(parsed) ? 1 : parsed);
                   }}
-                  className="w-20 px-2.5 py-1 text-sm font-semibold text-center rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#2563EB]"
+                  className="w-20 px-2.5 py-1 text-sm font-semibold text-center rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#1D63FF]"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleStartExam}
-                className="w-full py-2 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl transition cursor-pointer"
+                className="w-full py-2 text-xs font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl transition cursor-pointer"
               >
                 Mulai Ujian ({Math.max(1, Math.min(240, examDurationInput || 1))} Menit)
               </button>
@@ -409,7 +409,7 @@ export function TryoutDetailModal({
         {/* Riwayat Nilai Ujian */}
         <div className="mt-5 pt-4 border-t border-slate-100">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-2">
-            <History className="w-3.5 h-3.5 text-[#2563EB]" />
+            <History className="w-3.5 h-3.5 text-[#1D63FF]" />
             <span>Riwayat Nilai Ujian</span>
           </div>
           {tryout.attempts.length > 0 ? (

@@ -90,7 +90,7 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
         <button
           type="button"
           onClick={handleOpenAddModal}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition cursor-pointer shrink-0"
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>Add Tryout</span>
@@ -111,7 +111,7 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Tryout Sekarang</span>
@@ -130,7 +130,7 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
                 onClick={() => setSelectedTryoutId(item.id)}
                 className="text-left bg-white rounded-2xl border border-slate-200/70 shadow-sm hover:shadow-md hover:border-blue-200 p-5 transition flex flex-col justify-between min-h-[156px] group cursor-pointer"
               >
-                <h2 className="text-base font-semibold text-slate-900 group-hover:text-[#2563EB] transition line-clamp-2 leading-snug">
+                <h2 className="text-base font-semibold text-slate-900 group-hover:text-[#1D63FF] transition line-clamp-2 leading-snug">
                   {item.title}
                 </h2>
 

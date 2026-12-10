@@ -19,6 +19,7 @@ import { createClient } from '@/utils/supabase/client';
 import type { Profile } from '@/types/examify';
 import { DashboardProvider, type ToastType } from './DashboardContext';
 import { TopUpModal } from './TopUpModal';
+import { Logo } from '@/components/Logo';
 
 interface DashboardShellProps {
   initialProfile: Profile;
@@ -93,13 +94,10 @@ export function DashboardShell({
         <div className="flex items-center justify-between px-2 mb-7">
           <Link
             href="/dashboard/home"
-            className="flex items-center gap-2"
             onClick={() => setIsMobileOpen(false)}
+            aria-label="JadiKuis Beranda"
           >
-            <span className="text-lg font-bold tracking-tight text-slate-900">
-              Examify
-            </span>
-            <Sparkles className="w-4 h-4 text-[#2563EB]" />
+            <Logo iconSize={30} textClassName="text-lg" />
           </Link>
           <button
             type="button"
@@ -124,7 +122,7 @@ export function DashboardShell({
                 onClick={() => setIsMobileOpen(false)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition ${
                   isActive
-                    ? 'bg-blue-50/90 text-[#2563EB] font-semibold'
+                    ? 'bg-blue-50/90 text-[#1D63FF] font-semibold'
                     : 'text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
@@ -209,11 +207,8 @@ export function DashboardShell({
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link href="/dashboard/home" className="flex items-center gap-1.5">
-              <span className="text-base font-bold tracking-tight text-slate-900">
-                Examify
-              </span>
-              <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
+            <Link href="/dashboard/home" aria-label="JadiKuis Beranda">
+              <Logo iconSize={26} textClassName="text-base" />
             </Link>
           </div>
           <button

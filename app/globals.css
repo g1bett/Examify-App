@@ -1,12 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --brand-primary: #1D63FF;
+  --brand-accent: #10B981;
+  --brand-dark: #0F172A;
+  --brand-muted: #64748B;
+  --brand-bg: #FFFFFF;
+  --background: #F8FAFC;
+  --foreground: #0F172A;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-plus-jakarta), Arial, Helvetica, sans-serif;
 }

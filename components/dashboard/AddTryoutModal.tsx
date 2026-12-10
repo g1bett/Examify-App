@@ -424,20 +424,20 @@ export function AddTryoutModal({
 
         {isGenerating ? (
           <div className="py-10 text-center space-y-4">
-            <Loader2 className="w-9 h-9 text-[#2563EB] animate-spin mx-auto" />
+            <Loader2 className="w-9 h-9 text-[#1D63FF] animate-spin mx-auto" />
             <div className="space-y-1">
               <div className="text-sm font-semibold text-slate-800">
                 {progressMessage}
               </div>
               <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                AI sedang memetakan soal ke dalam template CBT Examify. Untuk modul tebal, halaman diproses bertahap agar hasil tetap akurat.
+                AI sedang memetakan soal ke dalam template CBT JadiKuis. Untuk modul tebal, halaman diproses bertahap agar hasil tetap akurat.
               </p>
             </div>
             {progressMeta && progressMeta.total > 1 && (
               <div className="max-w-xs mx-auto pt-1 space-y-1.5">
                 <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#2563EB] rounded-full transition-all duration-300"
+                    className="h-full bg-[#1D63FF] rounded-full transition-all duration-300"
                     style={{
                       width: `${Math.min(
                         100,
@@ -469,7 +469,7 @@ export function AddTryoutModal({
               {uploadedFile ? (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/40 px-4 py-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-blue-100 text-[#2563EB] flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-blue-100 text-[#1D63FF] flex items-center justify-center shrink-0">
                       <FileText className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
@@ -503,11 +503,11 @@ export function AddTryoutModal({
                   onDrop={handleDrop}
                   className={`flex flex-col items-center justify-center border-2 border-dashed rounded-2xl p-5 cursor-pointer transition ${
                     isDragging
-                      ? 'border-[#2563EB] bg-blue-50/50'
-                      : 'border-slate-200 hover:border-[#2563EB] bg-[#F8FAFC]/60'
+                      ? 'border-[#1D63FF] bg-blue-50/50'
+                      : 'border-slate-200 hover:border-[#1D63FF] bg-[#F8FAFC]/60'
                   }`}
                 >
-                  <Upload className="w-5 h-5 text-[#2563EB] mb-1.5" />
+                  <Upload className="w-5 h-5 text-[#1D63FF] mb-1.5" />
                   <span className="text-xs font-medium text-slate-700 text-center">
                     Pilih atau seret file gambar (JPG/PNG/WEBP), PDF, atau DOCX
                   </span>
@@ -541,7 +541,7 @@ export function AddTryoutModal({
                     setErrorMessage(null);
                     setRawQuestionText(SAMPLE_RAW_EXAM_TEXT);
                   }}
-                  className="text-[11px] font-medium text-[#2563EB] hover:underline"
+                  className="text-[11px] font-medium text-[#1D63FF] hover:underline"
                 >
                   Isi Contoh Soal Campuran
                 </button>
@@ -555,7 +555,7 @@ export function AddTryoutModal({
                   setErrorMessage(null);
                   setRawQuestionText(e.target.value);
                 }}
-                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 resize-y"
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-[#1D63FF] focus:ring-2 focus:ring-blue-100 resize-y"
               />
             </div>
 
@@ -569,7 +569,7 @@ export function AddTryoutModal({
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Proses dengan AI</span>

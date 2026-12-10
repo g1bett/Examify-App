@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Sparkles, ArrowRight, FileText, Clock, Share2 } from 'lucide-react';
 import { createClient } from '@/utils/supabase/server';
+import { Logo } from '@/components/Logo';
 
 export default async function LandingPage() {
   const supabase = await createClient();
@@ -16,11 +17,8 @@ export default async function LandingPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
       <header className="w-full max-w-5xl mx-auto px-6 py-5 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="text-xl font-bold tracking-tight text-slate-900">
-            Examify
-          </span>
-          <Sparkles className="w-4 h-4 text-[#2563EB]" />
+        <Link href="/" aria-label="JadiKuis Beranda">
+          <Logo iconSize={34} textClassName="text-xl" />
         </Link>
 
         <div className="flex items-center gap-2.5">
@@ -32,7 +30,7 @@ export default async function LandingPage() {
           </Link>
           <Link
             href="/register"
-            className="px-4 py-2 text-sm font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition"
+            className="px-4 py-2 text-sm font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition"
           >
             Daftar Gratis
           </Link>
@@ -48,7 +46,7 @@ export default async function LandingPage() {
 
           <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-tight">
             Ubah Foto &amp; Dokumen Soal Menjadi Simulasi{' '}
-            <span className="text-[#2563EB]">Tryout CBT AI</span>
+            <span className="text-[#1D63FF]">Tryout CBT AI</span>
           </h1>
 
           <p className="text-sm sm:text-base text-slate-500 max-w-xl mx-auto leading-relaxed">
@@ -60,7 +58,7 @@ export default async function LandingPage() {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Link
               href="/register"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition"
             >
               <span>Mulai Gratis Sekarang</span>
               <ArrowRight className="w-4 h-4" />
@@ -98,7 +96,7 @@ export default async function LandingPage() {
                 key={item.title}
                 className="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-5 space-y-2.5"
               >
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#1D63FF] flex items-center justify-center">
                   <Icon className="w-4 h-4" />
                 </div>
                 <h2 className="text-sm font-semibold text-slate-900">

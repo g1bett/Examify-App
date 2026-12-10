@@ -25,7 +25,7 @@ export function TryoutNotFound() {
           </Link>
           <Link
             href="/dashboard/my-tryout"
-            className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white transition"
+            className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#1D63FF] hover:bg-blue-700 text-white transition"
           >
             Ke My Tryout
           </Link>

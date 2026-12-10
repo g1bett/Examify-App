@@ -3,8 +3,9 @@
 import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Sparkles, Loader2, AlertCircle } from 'lucide-react';
+import { Loader2, AlertCircle } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
+import { Logo } from '@/components/Logo';
 
 function LoginForm() {
   const router = useRouter();
@@ -58,19 +59,18 @@ function LoginForm() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/70 shadow-sm p-7">
-        <Link href="/" className="inline-flex items-center gap-2 mb-6">
-          <span className="text-lg font-bold tracking-tight text-slate-900">
-            Examify
-          </span>
-          <Sparkles className="w-4 h-4 text-[#2563EB]" />
-        </Link>
+        <div className="flex flex-col items-center text-center mb-6">
+          <Link href="/" aria-label="JadiKuis Beranda" className="mb-4">
+            <Logo orientation="stacked" iconSize={52} textClassName="text-2xl" />
+          </Link>
 
-        <h1 className="text-xl font-semibold text-slate-900 mb-1">
-          Masuk ke Examify
-        </h1>
-        <p className="text-xs text-slate-500 mb-5">
-          Ubah foto &amp; dokumen soal menjadi simulasi tryout AI.
-        </p>
+          <h1 className="text-xl font-semibold text-[#0F172A] mb-1">
+            Masuk ke JadiKuis
+          </h1>
+          <p className="text-xs text-slate-500">
+            Ubah foto &amp; dokumen soal menjadi simulasi tryout AI.
+          </p>
+        </div>
 
         {errorMsg && (
           <div className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200/80 px-3.5 py-2.5 text-xs text-red-700">
@@ -95,7 +95,7 @@ function LoginForm() {
               placeholder="nama@email.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 transition"
+              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D63FF] focus:ring-2 focus:ring-blue-100 transition"
             />
           </div>
 
@@ -114,14 +114,14 @@ function LoginForm() {
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 transition"
+              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1D63FF] focus:ring-2 focus:ring-blue-100 transition"
             />
           </div>
 
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-2.5 text-sm font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
+            className="w-full py-2.5 text-sm font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
             {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>{isLoading ? 'Memproses...' : 'Masuk'}</span>
@@ -132,7 +132,7 @@ function LoginForm() {
           Belum punya akun?{' '}
           <Link
             href="/register"
-            className="text-[#2563EB] font-semibold hover:underline"
+            className="text-[#1D63FF] font-semibold hover:underline"
           >
             Daftar gratis
           </Link>
@@ -147,7 +147,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-          <Loader2 className="w-6 h-6 text-[#2563EB] animate-spin" />
+          <Loader2 className="w-6 h-6 text-[#1D63FF] animate-spin" />
         </div>
       }
     >

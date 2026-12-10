@@ -13,7 +13,7 @@ export function HomeGreeting() {
   return (
     <div>
       <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
-        Selamat Datang di Examify, {firstName}
+        Selamat Datang di JadiKuis, {firstName}
       </h1>
       <p className="text-sm text-slate-500 mt-1">
         Ubah foto kertas soal atau file dokumen menjadi simulasi tryout interaktif dengan bantuan AI.
@@ -36,7 +36,7 @@ export function HomeCreditsFooter() {
             <button
               type="button"
               onClick={openTopUpModal}
-              className="text-[#2563EB] font-semibold hover:underline"
+              className="text-[#1D63FF] font-semibold hover:underline"
             >
               Beli kuota
             </button>
@@ -53,7 +53,7 @@ export function HomeCreditsFooter() {
         </Link>
         <Link
           href="/dashboard/my-tryout"
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white rounded-xl shadow-sm transition"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1D63FF] hover:bg-blue-700 text-white rounded-xl shadow-sm transition"
         >
           <span>Mulai di My Tryout</span>
           <ArrowRight className="w-3.5 h-3.5" />
