@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import type { Question } from '@/types/examify';
 import { createAdminClient } from '@/utils/supabase/admin';
 import {
   getAuthenticatedUser,
@@ -9,18 +8,9 @@ import {
 } from '@/lib/server/http';
 import { normalizeShareCode } from '@/lib/server/share-code';
 import { ensureUserProfile } from '@/lib/server/profile';
+import { fetchTryoutMetaByShareCode } from '@/lib/server/tryout-summary';
 
 export const runtime = 'nodejs';
-
-interface SharedTryoutRow {
-  id: string;
-  user_id: string;
-  title: string;
-  share_code: string;
-  max_shared_users: number;
-  questions: Question[];
-  created_at: string;
-}
 
 function capacityFullError(maxSharedUsers: number) {
   return jsonError(
@@ -46,12 +36,9 @@ export async function POST(request: NextRequest) {
 
   const admin = createAdminClient();
 
-  // 3. Server-side share_code lookup (no public RLS SELECT on tryouts)
-  const { data: tryout, error: lookupError } = await admin
-    .from('tryouts')
-    .select('id, user_id, title, share_code, max_shared_users, questions, created_at')
-    .eq('share_code', shareCode)
-    .maybeSingle<SharedTryoutRow>();
+  // 3. Server-side share_code lookup without transferring full `questions` JSONB
+  const { tryout, error: lookupError } =
+    await fetchTryoutMetaByShareCode(shareCode);
 
   if (lookupError) {
     console.error('[shared] lookup failed:', lookupError);
@@ -63,84 +50,99 @@ export async function POST(request: NextRequest) {
 
   const isOwner = tryout.user_id === user.id;
 
-  // 4. Enforce max_shared_users for non-owners via tryout_shares
-  if (!isOwner) {
-    await ensureUserProfile(admin, user);
-    const { data: existingShare, error: existingError } = await admin
+  if (isOwner) {
+    const { count: sharedCount } = await admin
+      .from('tryout_shares')
+      .select('id', { count: 'exact', head: true })
+      .eq('tryout_id', tryout.id);
+
+    return NextResponse.json({
+      id: tryout.id,
+      title: tryout.title,
+      share_code: tryout.share_code,
+      questionCount: tryout.questionCount,
+      max_shared_users: tryout.max_shared_users,
+      sharedCount: sharedCount ?? 0,
+      created_at: tryout.created_at,
+      isOwner: true,
+    });
+  }
+
+  // 4. Non-owner: ensure profile, check existing share, and count current shares in PARALLEL
+  const [
+    ,
+    { data: existingShare, error: existingError },
+    { count: initialCount, error: countError },
+  ] = await Promise.all([
+    ensureUserProfile(admin, user),
+    admin
       .from('tryout_shares')
       .select('id')
       .eq('tryout_id', tryout.id)
       .eq('user_id', user.id)
-      .maybeSingle<{ id: string }>();
+      .maybeSingle<{ id: string }>(),
+    admin
+      .from('tryout_shares')
+      .select('id', { count: 'exact', head: true })
+      .eq('tryout_id', tryout.id),
+  ]);
 
-    if (existingError) {
-      console.error('[shared] share lookup failed:', existingError);
-      return jsonError('Gagal memverifikasi akses tryout.', 500);
+  if (existingError) {
+    console.error('[shared] share lookup failed:', existingError);
+    return jsonError('Gagal memverifikasi akses tryout.', 500);
+  }
+  if (countError) {
+    console.error('[shared] count failed:', countError);
+    return jsonError('Gagal memverifikasi kapasitas tryout.', 500);
+  }
+
+  let finalSharedCount = initialCount ?? 0;
+
+  if (!existingShare) {
+    if (finalSharedCount >= tryout.max_shared_users) {
+      return capacityFullError(tryout.max_shared_users);
     }
 
-    if (!existingShare) {
-      const { count, error: countError } = await admin
-        .from('tryout_shares')
-        .select('id', { count: 'exact', head: true })
-        .eq('tryout_id', tryout.id);
+    const { data: inserted, error: insertError } = await admin
+      .from('tryout_shares')
+      .insert({ tryout_id: tryout.id, user_id: user.id })
+      .select('id')
+      .single<{ id: string }>();
 
-      if (countError) {
-        console.error('[shared] count failed:', countError);
-        return jsonError('Gagal memverifikasi kapasitas tryout.', 500);
-      }
-      if ((count ?? 0) >= tryout.max_shared_users) {
-        return capacityFullError(tryout.max_shared_users);
-      }
+    if (insertError && insertError.code !== '23505') {
+      console.error('[shared] insert share failed:', insertError);
+      return jsonError('Gagal menyimpan akses tryout.', 500);
+    }
 
-      const { data: inserted, error: insertError } = await admin
+    if (inserted) {
+      const { data: allowedRows, error: allowedError } = await admin
         .from('tryout_shares')
-        .insert({ tryout_id: tryout.id, user_id: user.id })
         .select('id')
-        .single<{ id: string }>();
+        .eq('tryout_id', tryout.id)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(tryout.max_shared_users);
 
-      if (insertError && insertError.code !== '23505') {
-        // 23505 = this user already claimed a slot concurrently -> fine.
-        console.error('[shared] insert share failed:', insertError);
-        return jsonError('Gagal menyimpan akses tryout.', 500);
-      }
-
-      // Race guard: if concurrent claims overshot the limit, only the earliest
-      // `max_shared_users` rows keep their slot; later ones roll back.
-      if (inserted) {
-        const { data: allowedRows, error: allowedError } = await admin
-          .from('tryout_shares')
-          .select('id')
-          .eq('tryout_id', tryout.id)
-          .order('created_at', { ascending: true })
-          .order('id', { ascending: true })
-          .limit(tryout.max_shared_users);
-
-        if (allowedError) {
-          console.error('[shared] race-guard check failed:', allowedError);
-        } else if (!allowedRows.some((row) => row.id === inserted.id)) {
-          await admin.from('tryout_shares').delete().eq('id', inserted.id);
-          return capacityFullError(tryout.max_shared_users);
-        }
+      if (allowedError) {
+        console.error('[shared] race-guard check failed:', allowedError);
+        finalSharedCount += 1;
+      } else if (!allowedRows.some((row) => row.id === inserted.id)) {
+        await admin.from('tryout_shares').delete().eq('id', inserted.id);
+        return capacityFullError(tryout.max_shared_users);
+      } else {
+        finalSharedCount = allowedRows.length;
       }
     }
   }
 
-  // 5. Usage count for display
-  const { count: sharedCount } = await admin
-    .from('tryout_shares')
-    .select('id', { count: 'exact', head: true })
-    .eq('tryout_id', tryout.id);
-
-  // Metadata only — questions/answers are loaded later by the CBT page
-  // (allowed by RLS because the user now has a tryout_shares row).
   return NextResponse.json({
     id: tryout.id,
     title: tryout.title,
     share_code: tryout.share_code,
-    questionCount: Array.isArray(tryout.questions) ? tryout.questions.length : 0,
+    questionCount: tryout.questionCount,
     max_shared_users: tryout.max_shared_users,
-    sharedCount: sharedCount ?? 0,
+    sharedCount: finalSharedCount,
     created_at: tryout.created_at,
-    isOwner,
+    isOwner: false,
   });
 }

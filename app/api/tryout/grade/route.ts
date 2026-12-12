@@ -191,14 +191,23 @@ export async function POST(request: NextRequest) {
   const userAnswers = parseUserAnswers(body.userAnswers);
 
   const admin = createAdminClient();
-  await ensureUserProfile(admin, user);
 
-  // Fetch tryout & verify access (owner or has tryout_shares row)
-  const { data: tryout, error: tryoutError } = await admin
-    .from('tryouts')
-    .select('id, user_id, questions')
-    .eq('id', tryoutId)
-    .maybeSingle<{ id: string; user_id: string; questions: Question[] }>();
+  // Fetch profile check, tryout questions, and share access in ONE parallel round-trip
+  const [, { data: tryout, error: tryoutError }, { data: share }] =
+    await Promise.all([
+      ensureUserProfile(admin, user),
+      admin
+        .from('tryouts')
+        .select('id, user_id, questions')
+        .eq('id', tryoutId)
+        .maybeSingle<{ id: string; user_id: string; questions: Question[] }>(),
+      admin
+        .from('tryout_shares')
+        .select('id')
+        .eq('tryout_id', tryoutId)
+        .eq('user_id', user.id)
+        .maybeSingle<{ id: string }>(),
+    ]);
 
   if (tryoutError) {
     console.error('[grade] fetch tryout failed:', tryoutError);
@@ -208,16 +217,8 @@ export async function POST(request: NextRequest) {
     return jsonError('Tryout tidak ditemukan.', 404);
   }
 
-  if (tryout.user_id !== user.id) {
-    const { data: share } = await admin
-      .from('tryout_shares')
-      .select('id')
-      .eq('tryout_id', tryout.id)
-      .eq('user_id', user.id)
-      .maybeSingle<{ id: string }>();
-    if (!share) {
-      return jsonError('Anda tidak memiliki akses ke tryout ini.', 403);
-    }
+  if (tryout.user_id !== user.id && !share) {
+    return jsonError('Anda tidak memiliki akses ke tryout ini.', 403);
   }
 
   const rawQuestions = Array.isArray(tryout.questions) ? tryout.questions : [];

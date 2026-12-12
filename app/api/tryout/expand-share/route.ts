@@ -24,13 +24,25 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createAdminClient();
-  await ensureUserProfile(admin, user);
 
-  // Single atomic transaction: verify owner -> spend 1 credit -> +10 capacity.
-  const { data: maxSharedUsers, error } = await admin.rpc(
+  // Single atomic transaction first (fast path for 99.9% of provisioned users)
+  let { data: maxSharedUsers, error } = await admin.rpc(
     'expand_tryout_share_capacity',
     { p_user_id: user.id, p_tryout_id: tryoutId }
   );
+
+  // Only check auto-provisioning if INSUFFICIENT_CREDITS could have been caused by a missing legacy profile row
+  if (error?.message?.includes('INSUFFICIENT_CREDITS')) {
+    const { profile } = await ensureUserProfile(admin, user);
+    if (profile && profile.credits >= 1) {
+      const retry = await admin.rpc('expand_tryout_share_capacity', {
+        p_user_id: user.id,
+        p_tryout_id: tryoutId,
+      });
+      maxSharedUsers = retry.data;
+      error = retry.error;
+    }
+  }
 
   if (error) {
     const message = error.message ?? '';

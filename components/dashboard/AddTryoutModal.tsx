@@ -351,7 +351,8 @@ export function AddTryoutModal({
             imgFormData.append('tryoutId', finalTryout.id);
             const manifest = croppedItems.map((item, idx) => {
               const field = `crop_${idx}`;
-              imgFormData.append(field, item.blob, `${field}.png`);
+              const ext = item.blob.type === 'image/webp' ? 'webp' : 'png';
+              imgFormData.append(field, item.blob, `${field}.${ext}`);
               return {
                 field,
                 questionNumber: item.questionNumber,

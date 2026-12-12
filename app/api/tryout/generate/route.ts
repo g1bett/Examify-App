@@ -485,17 +485,8 @@ export async function POST(request: NextRequest) {
 
   const admin = createAdminClient();
 
-  // 3. Ensure profile exists & pre-check credits
-  const { profile, error: profileError } = await ensureUserProfile(admin, user);
-  if (profileError || !profile) {
-    return jsonError(profileError || 'Profil pengguna tidak ditemukan.', 500);
-  }
-  if (profile.credits < 1) {
-    return jsonError('Kuota tidak cukup. Silakan beli kuota terlebih dahulu.', 402);
-  }
-
-  // 4. Atomically deduct 1 credit BEFORE the AI call (race-safe)
-  const { data: deducted, error: deductError } = await admin.rpc(
+  // 3. Atomically deduct 1 credit BEFORE the AI call (fast 1-RTT path; falls back to auto-provision only if needed)
+  let { data: deducted, error: deductError } = await admin.rpc(
     'decrement_credits',
     { p_user_id: user.id, p_amount: 1 }
   );
@@ -504,7 +495,27 @@ export async function POST(request: NextRequest) {
     return jsonError('Gagal memproses kuota. Silakan coba lagi.', 500);
   }
   if (deducted !== true) {
-    return jsonError('Kuota tidak cukup. Silakan beli kuota terlebih dahulu.', 402);
+    // Verify whether the profile row was missing (legacy account) vs genuinely 0 credits
+    const { profile, error: profileError } = await ensureUserProfile(admin, user);
+    if (profileError || !profile) {
+      return jsonError(profileError || 'Profil pengguna tidak ditemukan.', 500);
+    }
+    if (profile.credits < 1) {
+      return jsonError('Kuota tidak cukup. Silakan beli kuota terlebih dahulu.', 402);
+    }
+    const retry = await admin.rpc('decrement_credits', {
+      p_user_id: user.id,
+      p_amount: 1,
+    });
+    deducted = retry.data;
+    deductError = retry.error;
+    if (deductError) {
+      console.error('[generate] retry decrement_credits failed:', deductError);
+      return jsonError('Gagal memproses kuota. Silakan coba lagi.', 500);
+    }
+    if (deducted !== true) {
+      return jsonError('Kuota tidak cukup. Silakan beli kuota terlebih dahulu.', 402);
+    }
   }
 
   let refunded = false;

@@ -11,9 +11,21 @@ export interface CroppedImagePayload {
 const CROP_PADDING_RATIO = 0.015; // 1.5% margin so diagram labels aren't clipped
 const PDF_RENDER_SCALE = 2.0; // High-DPI crisp diagram rendering
 
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+function canvasToOptimizedBlob(
+  canvas: HTMLCanvasElement
+): Promise<Blob | null> {
   return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png');
+    canvas.toBlob(
+      (webpBlob) => {
+        if (webpBlob && webpBlob.type === 'image/webp') {
+          resolve(webpBlob);
+          return;
+        }
+        canvas.toBlob((pngBlob) => resolve(pngBlob), 'image/png');
+      },
+      'image/webp',
+      0.86
+    );
   });
 }
 
@@ -47,7 +59,7 @@ async function cropFromSourceCanvas(
   ctx.fillRect(0, 0, cropW, cropH);
   ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
 
-  return canvasToPngBlob(outCanvas);
+  return canvasToOptimizedBlob(outCanvas);
 }
 
 async function cropFromImageFile(

@@ -1,4 +1,4 @@
-import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
 import { getCachedUser } from '@/lib/server/auth';
 import { UUID_REGEX } from '@/lib/server/http';
 import type { Tryout } from '@/types/examify';
@@ -8,9 +8,13 @@ export interface AccessibleTryoutResult {
   isOwner: boolean;
 }
 
+interface EmbeddedAccessibleTryoutRow extends Tryout {
+  tryout_shares?: { user_id: string }[] | null;
+}
+
 /**
- * Loads a tryout for the currently authenticated user using RLS.
- * Allowed for the owner or any user who already has a `tryout_shares` row.
+ * Loads a tryout for the currently authenticated user in a single query.
+ * Allowed strictly for the owner or any user who already has a `tryout_shares` row.
  */
 export async function loadAccessibleTryout(
   tryoutId: string
@@ -25,23 +29,37 @@ export async function loadAccessibleTryout(
     return { userId: user.id, data: null };
   }
 
-  const supabase = await createClient();
+  const admin = createAdminClient();
 
-  const { data: tryout, error } = await supabase
+  const { data: row, error } = await admin
     .from('tryouts')
-    .select('id, user_id, title, share_code, max_shared_users, questions, created_at')
+    .select(
+      'id, user_id, title, share_code, max_shared_users, questions, created_at, tryout_shares(user_id)'
+    )
     .eq('id', tryoutId)
-    .maybeSingle<Tryout>();
+    .eq('tryout_shares.user_id', user.id)
+    .maybeSingle<EmbeddedAccessibleTryoutRow>();
 
-  if (error || !tryout) {
+  if (error || !row) {
     return { userId: user.id, data: null };
   }
+
+  const isOwner = row.user_id === user.id;
+  const hasShareAccess =
+    Array.isArray(row.tryout_shares) && row.tryout_shares.length > 0;
+
+  if (!isOwner && !hasShareAccess) {
+    return { userId: user.id, data: null };
+  }
+
+  const { tryout_shares: _ignoredShares, ...tryout } = row;
+  void _ignoredShares;
 
   return {
     userId: user.id,
     data: {
       tryout,
-      isOwner: tryout.user_id === user.id,
+      isOwner,
     },
   };
 }

@@ -69,14 +69,31 @@ function parseLatexSegments(input: string): TextSegment[] {
   return segments;
 }
 
+const MAX_KATEX_CACHE_ENTRIES = 500;
+const katexHtmlCache = new Map<string, string>();
+
 function renderKatexSafe(expression: string, displayMode: boolean): string {
+  const cacheKey = `${displayMode ? 'B' : 'I'}:${expression}`;
+  const cached = katexHtmlCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   try {
-    return katex.renderToString(expression, {
+    const rendered = katex.renderToString(expression, {
       displayMode,
       throwOnError: false,
       strict: false,
       trust: false,
     });
+    if (katexHtmlCache.size >= MAX_KATEX_CACHE_ENTRIES) {
+      const oldestKey = katexHtmlCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        katexHtmlCache.delete(oldestKey);
+      }
+    }
+    katexHtmlCache.set(cacheKey, rendered);
+    return rendered;
   } catch {
     return expression;
   }
@@ -345,7 +362,7 @@ export function hasEmbeddedTable(text: string): boolean {
   return parseBlocks(text).some((b) => b.type === 'table');
 }
 
-export function LatexText({ text, className = '' }: LatexTextProps) {
+function LatexTextInner({ text, className = '' }: LatexTextProps) {
   if (!text) return null;
 
   const blocks = parseBlocks(text);
@@ -406,3 +423,5 @@ export function LatexText({ text, className = '' }: LatexTextProps) {
     </div>
   );
 }
+
+export const LatexText = React.memo(LatexTextInner);

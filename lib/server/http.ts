@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { User } from '@supabase/supabase-js';
-import { createClient } from '@/utils/supabase/server';
+import { verifyRequestUser } from '@/lib/server/auth';
 
 export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,16 +14,9 @@ export function jsonError(
   return NextResponse.json({ error: message, ...extra }, { status });
 }
 
-/** Verifies the Supabase session from cookies (server-validated via getUser). */
+/** Verifies the Supabase session from cookies (cryptographically validated via getClaims/getUser). */
 export async function getAuthenticatedUser(): Promise<User | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error || !user) return null;
-  return user;
+  return verifyRequestUser();
 }
 
 /** Parses a JSON body without throwing. Returns `null` for invalid JSON. */

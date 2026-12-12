@@ -1,24 +1,39 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { FileText, Plus } from 'lucide-react';
 import { formatDateId } from '@/lib/format';
 import type { Tryout, TryoutWithMeta } from '@/types/examify';
 import { useDashboard } from './DashboardContext';
-import { AddTryoutModal } from './AddTryoutModal';
-import { TryoutDetailModal } from './TryoutDetailModal';
+
+const AddTryoutModal = dynamic(
+  () => import('./AddTryoutModal').then((mod) => mod.AddTryoutModal),
+  { ssr: false }
+);
+
+const TryoutDetailModal = dynamic(
+  () => import('./TryoutDetailModal').then((mod) => mod.TryoutDetailModal),
+  { ssr: false }
+);
 
 interface MyTryoutClientProps {
   initialTryouts: TryoutWithMeta[];
 }
 
 export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
+  const router = useRouter();
   const { credits, setCredits, refreshCredits, openTopUpModal, showToast } =
     useDashboard();
 
   const [tryouts, setTryouts] = useState<TryoutWithMeta[]>(initialTryouts);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedTryoutId, setSelectedTryoutId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTryouts(initialTryouts);
+  }, [initialTryouts]);
 
   const selectedTryout =
     tryouts.find((t) => t.id === selectedTryoutId) ?? null;
@@ -52,12 +67,14 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
     }
 
     showToast(`Tryout "${tryout.title}" berhasil dibuat! (-1 Kuota)`, 'success');
+    router.refresh();
   };
 
   const handleRenamed = (tryoutId: string, newTitle: string) => {
     setTryouts((prev) =>
       prev.map((t) => (t.id === tryoutId ? { ...t, title: newTitle } : t))
     );
+    router.refresh();
   };
 
   const handleExpandedShare = (
@@ -71,11 +88,13 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
       )
     );
     setCredits(remainingCredits);
+    router.refresh();
   };
 
   const handleDeleted = (tryoutId: string) => {
     setTryouts((prev) => prev.filter((t) => t.id !== tryoutId));
     setSelectedTryoutId(null);
+    router.refresh();
   };
 
   return (
@@ -158,19 +177,23 @@ export function MyTryoutClient({ initialTryouts }: MyTryoutClientProps) {
         </div>
       )}
 
-      <AddTryoutModal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        onCreated={handleTryoutCreated}
-      />
+      {isAddModalOpen && (
+        <AddTryoutModal
+          isOpen={isAddModalOpen}
+          onClose={() => setIsAddModalOpen(false)}
+          onCreated={handleTryoutCreated}
+        />
+      )}
 
-      <TryoutDetailModal
-        tryout={selectedTryout}
-        onClose={() => setSelectedTryoutId(null)}
-        onRenamed={handleRenamed}
-        onExpandedShare={handleExpandedShare}
-        onDeleted={handleDeleted}
-      />
+      {selectedTryout && (
+        <TryoutDetailModal
+          tryout={selectedTryout}
+          onClose={() => setSelectedTryoutId(null)}
+          onRenamed={handleRenamed}
+          onExpandedShare={handleExpandedShare}
+          onDeleted={handleDeleted}
+        />
+      )}
     </div>
   );
 }

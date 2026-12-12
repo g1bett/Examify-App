@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatDateId } from '@/lib/format';
 import type { SharedTryoutPreview } from '@/types/examify';
+import { EnteringTryoutSkeleton } from '@/components/cbt/EnteringTryoutSkeleton';
 
 interface RecentlyAccessedTryout {
   id: string;
@@ -35,6 +36,9 @@ export function SharedTryoutClient({ recentShared }: SharedTryoutClientProps) {
     null
   );
   const [durationInput, setDurationInput] = useState(15);
+  const [enteringMode, setEnteringMode] = useState<'practice' | 'exam' | null>(
+    null
+  );
 
   const runSearch = async (rawCode: string) => {
     const cleaned = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -64,8 +68,16 @@ export function SharedTryoutClient({ recentShared }: SharedTryoutClientProps) {
         return;
       }
 
-      setSearchResult(data as SharedTryoutPreview);
+      const preview = data as SharedTryoutPreview;
+      setSearchResult(preview);
       setSearchError(null);
+      router.prefetch(`/tryout/${preview.id}/practice`);
+      if (
+        !preview.isOwner &&
+        !recentShared.some((item) => item.id === preview.id)
+      ) {
+        router.refresh();
+      }
     } catch {
       setSearchResult(null);
       setSearchError('Terjadi kesalahan jaringan. Periksa koneksimu dan coba lagi.');
@@ -83,6 +95,27 @@ export function SharedTryoutClient({ recentShared }: SharedTryoutClientProps) {
     1,
     Math.min(240, Number.isFinite(durationInput) ? Math.round(durationInput) : 15)
   );
+
+  const handleStartPractice = () => {
+    if (!searchResult || enteringMode) return;
+    setEnteringMode('practice');
+    router.push(`/tryout/${searchResult.id}/practice`);
+  };
+
+  const handleStartExam = () => {
+    if (!searchResult || enteringMode) return;
+    setEnteringMode('exam');
+    router.push(`/tryout/${searchResult.id}/exam?duration=${safeDuration}`);
+  };
+
+  if (enteringMode) {
+    return (
+      <EnteringTryoutSkeleton
+        mode={enteringMode}
+        title={searchResult?.title}
+      />
+    );
+  }
 
   return (
     <div className="max-w-lg space-y-6">
@@ -162,9 +195,7 @@ export function SharedTryoutClient({ recentShared }: SharedTryoutClientProps) {
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    router.push(`/tryout/${searchResult.id}/practice`)
-                  }
+                  onClick={handleStartPractice}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold rounded-xl bg-white border border-slate-200 hover:bg-slate-50 hover:border-[#1D63FF] text-slate-800 transition cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-[#1D63FF]" />
@@ -187,11 +218,7 @@ export function SharedTryoutClient({ recentShared }: SharedTryoutClientProps) {
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      router.push(
-                        `/tryout/${searchResult.id}/exam?duration=${safeDuration}`
-                      )
-                    }
+                    onClick={handleStartExam}
                     className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold rounded-xl bg-[#1D63FF] hover:bg-blue-700 text-white transition cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5" />

@@ -61,16 +61,24 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createAdminClient();
-  const { profile, error: profileError } = await ensureUserProfile(admin, user);
-  if (profileError || !profile) {
-    return jsonError(profileError || 'Profil pengguna tidak ditemukan.', 500);
-  }
-  if (profile.credits < 1) {
-    return jsonError('Kuota tidak cukup. Silakan beli kuota terlebih dahulu.', 402);
-  }
 
   try {
-    const signed = await createSignedTryoutUploadUrl(admin, user.id, ext);
+    // Check user credits & mint signed upload URL in parallel to save a full network round-trip
+    const [{ profile, error: profileError }, signed] = await Promise.all([
+      ensureUserProfile(admin, user),
+      createSignedTryoutUploadUrl(admin, user.id, ext),
+    ]);
+
+    if (profileError || !profile) {
+      return jsonError(profileError || 'Profil pengguna tidak ditemukan.', 500);
+    }
+    if (profile.credits < 1) {
+      return jsonError(
+        'Kuota tidak cukup. Silakan beli kuota terlebih dahulu.',
+        402
+      );
+    }
+
     return NextResponse.json(signed);
   } catch (err) {
     console.error('[upload-url] Failed to create signed upload URL:', err);

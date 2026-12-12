@@ -7,7 +7,10 @@ import {
   isRecord,
   jsonError,
 } from '@/lib/server/http';
-import { uploadQuestionImage } from '@/lib/server/storage';
+import {
+  ensureQuestionImagesBucket,
+  uploadQuestionImage,
+} from '@/lib/server/storage';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -110,39 +113,53 @@ export async function POST(request: NextRequest) {
     return jsonError('Anda tidak memiliki izin mengubah tryout ini.', 403);
   }
 
+  // Pre-warm bucket check once, then upload cropped images in parallel batches of 6
+  await ensureQuestionImagesBucket(admin);
+
+  const UPLOAD_CONCURRENCY = 6;
   const uploadedBindings: Array<{
     questionNumber: number;
     target: 'question' | OptionKey;
     url: string;
   }> = [];
 
-  for (const item of manifest) {
-    const fileEntry = formData.get(item.field);
-    if (!(fileEntry instanceof File) || fileEntry.size === 0) continue;
-    if (fileEntry.size > MAX_SINGLE_CROP_BYTES) continue;
+  for (let i = 0; i < manifest.length; i += UPLOAD_CONCURRENCY) {
+    const chunk = manifest.slice(i, i + UPLOAD_CONCURRENCY);
+    const chunkResults = await Promise.all(
+      chunk.map(async (item) => {
+        const fileEntry = formData.get(item.field);
+        if (!(fileEntry instanceof File) || fileEntry.size === 0) return null;
+        if (fileEntry.size > MAX_SINGLE_CROP_BYTES) return null;
 
-    const mimeType = ALLOWED_IMAGE_TYPES.has(fileEntry.type)
-      ? fileEntry.type
-      : 'image/png';
+        const mimeType = ALLOWED_IMAGE_TYPES.has(fileEntry.type)
+          ? fileEntry.type
+          : 'image/png';
 
-    try {
-      const buffer = Buffer.from(await fileEntry.arrayBuffer());
-      const url = await uploadQuestionImage(
-        admin,
-        buffer,
-        mimeType,
-        `tryouts/${tryout.id}`
-      );
-      uploadedBindings.push({
-        questionNumber: item.questionNumber,
-        target: item.target,
-        url,
-      });
-    } catch (err) {
-      console.error(
-        `[upload-images] failed for Q${item.questionNumber} (${item.target}):`,
-        err
-      );
+        try {
+          const buffer = Buffer.from(await fileEntry.arrayBuffer());
+          const url = await uploadQuestionImage(
+            admin,
+            buffer,
+            mimeType,
+            `tryouts/${tryout.id}`
+          );
+          return {
+            questionNumber: item.questionNumber,
+            target: item.target,
+            url,
+          };
+        } catch (err) {
+          console.error(
+            `[upload-images] failed for Q${item.questionNumber} (${item.target}):`,
+            err
+          );
+          return null;
+        }
+      })
+    );
+
+    for (const binding of chunkResults) {
+      if (binding) uploadedBindings.push(binding);
     }
   }
 

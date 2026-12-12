@@ -62,24 +62,40 @@ async function buildSolverParts(batch: Question[]): Promise<Part[]> {
     },
   ];
 
-  // Attach any cropped/embedded question or option images so Gemini can visually read diagrams.
+  // Fetch all diagram/option images in parallel instead of sequentially
+  const imageRequests: Array<{ label: string; promise: Promise<Part | null> }> =
+    [];
+
   for (const q of batch) {
     if (q.image_url) {
-      const imgPart = await fetchImageAsInlinePart(q.image_url);
-      if (imgPart) {
-        parts.push({ text: `Gambar/diagram untuk Soal nomor ${q.number}:` });
-        parts.push(imgPart);
-      }
+      imageRequests.push({
+        label: `Gambar/diagram untuk Soal nomor ${q.number}:`,
+        promise: fetchImageAsInlinePart(q.image_url),
+      });
     }
     if (q.option_images) {
       for (const key of OPTION_KEYS) {
         const optUrl = q.option_images[key];
         if (!optUrl) continue;
-        const optPart = await fetchImageAsInlinePart(optUrl);
-        if (optPart) {
-          parts.push({ text: `Gambar pilihan ${key} untuk Soal nomor ${q.number}:` });
-          parts.push(optPart);
-        }
+        imageRequests.push({
+          label: `Gambar pilihan ${key} untuk Soal nomor ${q.number}:`,
+          promise: fetchImageAsInlinePart(optUrl),
+        });
+      }
+    }
+  }
+
+  if (imageRequests.length > 0) {
+    const resolved = await Promise.all(
+      imageRequests.map(async (req) => ({
+        label: req.label,
+        part: await req.promise,
+      }))
+    );
+    for (const item of resolved) {
+      if (item.part) {
+        parts.push({ text: item.label });
+        parts.push(item.part);
       }
     }
   }

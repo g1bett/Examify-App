@@ -19,6 +19,7 @@ import {
 import { createClient } from '@/utils/supabase/client';
 import { formatDateId } from '@/lib/format';
 import type { TryoutWithMeta } from '@/types/examify';
+import { EnteringTryoutSkeleton } from '@/components/cbt/EnteringTryoutSkeleton';
 import { useDashboard } from './DashboardContext';
 
 interface TryoutDetailModalProps {
@@ -55,6 +56,9 @@ export function TryoutDetailModal({
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [enteringMode, setEnteringMode] = useState<'practice' | 'exam' | null>(
+    null
+  );
 
   useEffect(() => {
     if (tryout) {
@@ -64,10 +68,18 @@ export function TryoutDetailModal({
       setShowDurationPicker(false);
       setExamDurationInput(15);
       setConfirmDelete(false);
+      setEnteringMode(null);
+      router.prefetch(`/tryout/${tryout.id}/practice`);
     }
-  }, [tryout]);
+  }, [tryout, router]);
 
   if (!tryout) return null;
+
+  if (enteringMode) {
+    return (
+      <EnteringTryoutSkeleton mode={enteringMode} title={tryout.title} />
+    );
+  }
 
   const isShareFull = tryout.sharedCount >= tryout.max_shared_users;
   const questionCount = tryout.questionCount;
@@ -170,16 +182,18 @@ export function TryoutDetailModal({
   };
 
   const handleStartPractice = () => {
-    onClose();
+    if (enteringMode) return;
+    setEnteringMode('practice');
     router.push(`/tryout/${tryout.id}/practice`);
   };
 
   const handleStartExam = () => {
+    if (enteringMode) return;
     const safeDuration = Math.max(
       1,
       Math.min(240, Number.isFinite(examDurationInput) ? Math.round(examDurationInput) : 15)
     );
-    onClose();
+    setEnteringMode('exam');
     router.push(`/tryout/${tryout.id}/exam?duration=${safeDuration}`);
   };
 

@@ -31,8 +31,23 @@ create table if not exists public.tryouts (
   share_code varchar(6) unique not null,
   max_shared_users integer not null default 10 check (max_shared_users >= 0),
   questions jsonb not null,
+  question_count integer generated always as (
+    case
+      when jsonb_typeof(questions) = 'array' then jsonb_array_length(questions)
+      else 0
+    end
+  ) stored,
   created_at timestamptz not null default now()
 );
+
+-- Ensure question_count generated column exists on existing databases
+alter table public.tryouts
+  add column if not exists question_count integer generated always as (
+    case
+      when jsonb_typeof(questions) = 'array' then jsonb_array_length(questions)
+      else 0
+    end
+  ) stored;
 
 -- Table 3: tryout_shares
 create table if not exists public.tryout_shares (
@@ -72,14 +87,23 @@ create table if not exists public.transactions (
 create index if not exists idx_tryouts_user_id
   on public.tryouts(user_id);
 
+create index if not exists idx_tryouts_user_created
+  on public.tryouts(user_id, created_at desc);
+
 create index if not exists idx_tryout_shares_tryout_id
   on public.tryout_shares(tryout_id);
 
 create index if not exists idx_tryout_shares_user_id
   on public.tryout_shares(user_id);
 
+create index if not exists idx_tryout_shares_user_created
+  on public.tryout_shares(user_id, created_at desc);
+
 create index if not exists idx_attempts_tryout_user_created
   on public.attempts(tryout_id, user_id, created_at desc);
+
+create index if not exists idx_attempts_user_created
+  on public.attempts(user_id, created_at desc);
 
 create index if not exists idx_transactions_user_id
   on public.transactions(user_id);
@@ -271,13 +295,14 @@ grant select on table public.transactions to authenticated;
 -- ----------------------------------------------------------------------------
 -- Policies: profiles
 -- Users can only SELECT their own profile. Credit mutations happen via service_role.
+-- Wrap (select auth.uid()) so Postgres caches InitPlan once per statement.
 -- ----------------------------------------------------------------------------
 drop policy if exists "profiles_select_own" on public.profiles;
 create policy "profiles_select_own"
   on public.profiles
   for select
   to authenticated
-  using (auth.uid() = id);
+  using ((select auth.uid()) = id);
 
 -- ----------------------------------------------------------------------------
 -- Policies: tryouts
@@ -291,12 +316,12 @@ create policy "tryouts_select_owner_or_shared"
   for select
   to authenticated
   using (
-    auth.uid() = user_id
+    (select auth.uid()) = user_id
     or exists (
       select 1
       from public.tryout_shares ts
       where ts.tryout_id = tryouts.id
-        and ts.user_id = auth.uid()
+        and ts.user_id = (select auth.uid())
     )
   );
 
@@ -305,22 +330,22 @@ create policy "tryouts_insert_own"
   on public.tryouts
   for insert
   to authenticated
-  with check (auth.uid() = user_id);
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "tryouts_update_own" on public.tryouts;
 create policy "tryouts_update_own"
   on public.tryouts
   for update
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "tryouts_delete_own" on public.tryouts;
 create policy "tryouts_delete_own"
   on public.tryouts
   for delete
   to authenticated
-  using (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id);
 
 -- ----------------------------------------------------------------------------
 -- Policies: tryout_shares
@@ -333,8 +358,8 @@ create policy "tryout_shares_select_self_or_owner"
   for select
   to authenticated
   using (
-    auth.uid() = user_id
-    or public.is_tryout_owner(tryout_id, auth.uid())
+    (select auth.uid()) = user_id
+    or public.is_tryout_owner(tryout_id, (select auth.uid()))
   );
 
 -- ----------------------------------------------------------------------------
@@ -346,7 +371,7 @@ create policy "attempts_select_own"
   on public.attempts
   for select
   to authenticated
-  using (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id);
 
 -- ----------------------------------------------------------------------------
 -- Policies: transactions
@@ -357,4 +382,4 @@ create policy "transactions_select_own"
   on public.transactions
   for select
   to authenticated
-  using (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id);

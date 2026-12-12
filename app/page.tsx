@@ -1,19 +1,8 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { Sparkles, ArrowRight, FileText, Clock, Share2 } from 'lucide-react';
-import { createClient } from '@/utils/supabase/server';
 import { Logo } from '@/components/Logo';
 
-export default async function LandingPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (user) {
-    redirect('/dashboard/home');
-  }
-
+export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
       <header className="w-full max-w-5xl mx-auto px-6 py-5 flex items-center justify-between">

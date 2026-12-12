@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -19,8 +20,12 @@ import {
 import { createClient } from '@/utils/supabase/client';
 import type { Profile } from '@/types/examify';
 import { DashboardProvider, type ToastType } from './DashboardContext';
-import { TopUpModal } from './TopUpModal';
 import { Logo } from '@/components/Logo';
+
+const TopUpModal = dynamic(
+  () => import('./TopUpModal').then((mod) => mod.TopUpModal),
+  { ssr: false }
+);
 
 interface DashboardShellProps {
   initialProfile: Profile;
@@ -139,6 +144,7 @@ export function DashboardShell({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 onClick={() => setIsMobileOpen(false)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition ${
                   isActive
@@ -285,12 +291,14 @@ export function DashboardShell({
           {children}
         </main>
 
-        {/* Quota Top-Up Modal */}
-        <TopUpModal
-          isOpen={isTopUpOpen}
-          onClose={() => setIsTopUpOpen(false)}
-          onPaymentSuccess={refreshCredits}
-        />
+        {/* Quota Top-Up Modal (lazy-loaded only when opened) */}
+        {isTopUpOpen && (
+          <TopUpModal
+            isOpen={isTopUpOpen}
+            onClose={() => setIsTopUpOpen(false)}
+            onPaymentSuccess={refreshCredits}
+          />
+        )}
 
         {/* Global Dashboard Toast */}
         {toast && (

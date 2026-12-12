@@ -27,6 +27,7 @@ import {
   AnswerComparisonBox,
   formatAnswerDisplay,
 } from './AnswerComparisonBox';
+import { ExitingDashboardSkeleton } from './ExitingDashboardSkeleton';
 
 interface CbtEngineProps {
   tryout: Tryout;
@@ -53,6 +54,64 @@ function formatTimer(totalSeconds: number): string {
     '0'
   )}`;
 }
+
+interface ExamCountdownTimerProps {
+  initialSeconds: number;
+  resetKey: number;
+  paused: boolean;
+  onExpire: () => void;
+}
+
+const ExamCountdownTimer = React.memo(function ExamCountdownTimer({
+  initialSeconds,
+  resetKey,
+  paused,
+  onExpire,
+}: ExamCountdownTimerProps) {
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(initialSeconds);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
+
+  useEffect(() => {
+    setTimeLeftSeconds(initialSeconds);
+  }, [initialSeconds, resetKey]);
+
+  useEffect(() => {
+    if (paused) return;
+
+    if (timeLeftSeconds <= 0) {
+      onExpireRef.current();
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setTimeLeftSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [paused, timeLeftSeconds]);
+
+  const isLow = timeLeftSeconds < 60;
+
+  return (
+    <div
+      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold font-mono border ${
+        isLow
+          ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
+          : 'bg-slate-50 text-slate-700 border-slate-200/80'
+      }`}
+      aria-label="Sisa waktu ujian"
+    >
+      <Clock
+        className={`w-3.5 h-3.5 ${isLow ? 'text-red-600' : 'text-[#1D63FF]'}`}
+      />
+      <span>{formatTimer(timeLeftSeconds)}</span>
+    </div>
+  );
+});
 
 function getQuestionTypeBadge(type: QuestionType): string {
   if (type === 'single_choice') return 'Pilihan Ganda';
@@ -170,9 +229,10 @@ export function CbtEngine({
     [tryout.id]
   );
 
-  const [timeLeftSeconds, setTimeLeftSeconds] = useState(safeDuration * 60);
+  const [timerResetKey, setTimerResetKey] = useState(0);
   const [showConfirmFinish, setShowConfirmFinish] = useState(false);
   const [isGrading, setIsGrading] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
   const [gradeError, setGradeError] = useState<string | null>(null);
   const [examResult, setExamResult] = useState<GradeResponse | null>(null);
 
@@ -211,6 +271,7 @@ export function CbtEngine({
         setQuestions(gradeData.questions);
       }
       setExamResult(gradeData);
+      router.refresh();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       hasSubmittedRef.current = false;
@@ -220,29 +281,15 @@ export function CbtEngine({
     } finally {
       setIsGrading(false);
     }
-  }, [isGrading, tryout.id, userAnswers]);
+  }, [isGrading, router, tryout.id, userAnswers]);
 
   useEffect(() => {
     submitExamRef.current = handleSubmitExam;
   }, [handleSubmitExam]);
 
-  // Live countdown timer for Mode Ujian (auto-submits at 00:00)
-  useEffect(() => {
-    if (mode !== 'exam' || examResult || isGrading || questions.length === 0) {
-      return;
-    }
-
-    if (timeLeftSeconds <= 0) {
-      void submitExamRef.current();
-      return;
-    }
-
-    const timer = setInterval(() => {
-      setTimeLeftSeconds((prev) => Math.max(0, prev - 1));
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [mode, timeLeftSeconds, examResult, isGrading, questions.length]);
+  const handleTriggerExpire = useCallback(() => {
+    void submitExamRef.current();
+  }, []);
 
   const handleAnswerChange = (question: Question, value: string) => {
     if (question.type === 'multiple_choice') {
@@ -296,14 +343,20 @@ export function CbtEngine({
     setUserAnswers({});
     setFlaggedQuestions({});
     setCurrentQIndex(0);
-    setTimeLeftSeconds(safeDuration * 60);
+    setTimerResetKey((prev) => prev + 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBackToDashboard = () => {
+    if (isExiting) return;
+    setIsExiting(true);
+    setShowConfirmFinish(false);
     router.push(backHref);
-    router.refresh();
   };
+
+  if (isExiting) {
+    return <ExitingDashboardSkeleton isOwner={isOwner} />;
+  }
 
   const answeredCount = questions.filter((q) =>
     isQuestionAnswered(userAnswers[q.number])
@@ -366,21 +419,12 @@ export function CbtEngine({
 
         <div className="flex items-center gap-2.5 shrink-0">
           {mode === 'exam' && !examResult && (
-            <div
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold font-mono border ${
-                timeLeftSeconds < 60
-                  ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
-                  : 'bg-slate-50 text-slate-700 border-slate-200/80'
-              }`}
-              aria-label="Sisa waktu ujian"
-            >
-              <Clock
-                className={`w-3.5 h-3.5 ${
-                  timeLeftSeconds < 60 ? 'text-red-600' : 'text-[#1D63FF]'
-                }`}
-              />
-              <span>{formatTimer(timeLeftSeconds)}</span>
-            </div>
+            <ExamCountdownTimer
+              initialSeconds={safeDuration * 60}
+              resetKey={timerResetKey}
+              paused={isGrading || isExiting || questions.length === 0}
+              onExpire={handleTriggerExpire}
+            />
           )}
 
           {!examResult ? (

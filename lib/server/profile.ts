@@ -1,5 +1,30 @@
+import { cache } from 'react';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { createAdminClient } from '@/utils/supabase/admin';
 import type { Profile } from '@/types/examify';
+
+function extractUserMetadata(user: User): {
+  metadataAvatar: string | null;
+  metadataFullName: string;
+} {
+  const metadataAvatar =
+    typeof user.user_metadata?.avatar_url === 'string'
+      ? user.user_metadata.avatar_url
+      : typeof user.user_metadata?.picture === 'string'
+        ? user.user_metadata.picture
+        : null;
+
+  const metadataFullName =
+    typeof user.user_metadata?.full_name === 'string' &&
+    user.user_metadata.full_name.trim()
+      ? user.user_metadata.full_name.trim()
+      : typeof user.user_metadata?.name === 'string' &&
+          user.user_metadata.name.trim()
+        ? user.user_metadata.name.trim()
+        : '';
+
+  return { metadataAvatar, metadataFullName };
+}
 
 /**
  * Ensures a row exists in `public.profiles` for an authenticated `auth.users` account.
@@ -30,21 +55,7 @@ export async function ensureUserProfile(
     };
   }
 
-  const metadataAvatar =
-    typeof user.user_metadata?.avatar_url === 'string'
-      ? user.user_metadata.avatar_url
-      : typeof user.user_metadata?.picture === 'string'
-        ? user.user_metadata.picture
-        : null;
-
-  const metadataFullName =
-    typeof user.user_metadata?.full_name === 'string' &&
-    user.user_metadata.full_name.trim()
-      ? user.user_metadata.full_name.trim()
-      : typeof user.user_metadata?.name === 'string' &&
-          user.user_metadata.name.trim()
-        ? user.user_metadata.name.trim()
-        : '';
+  const { metadataAvatar, metadataFullName } = extractUserMetadata(user);
 
   if (existing) {
     return {
@@ -57,17 +68,19 @@ export async function ensureUserProfile(
     };
   }
 
-  const fullName = metadataFullName;
-
-  const { error: upsertError } = await admin.from('profiles').upsert(
-    {
-      id: user.id,
-      email: user.email ?? '',
-      full_name: fullName,
-      credits: 2,
-    },
-    { onConflict: 'id', ignoreDuplicates: true }
-  );
+  const { data: inserted, error: upsertError } = await admin
+    .from('profiles')
+    .upsert(
+      {
+        id: user.id,
+        email: user.email ?? '',
+        full_name: metadataFullName,
+        credits: 2,
+      },
+      { onConflict: 'id', ignoreDuplicates: true }
+    )
+    .select('*')
+    .maybeSingle<Profile>();
 
   if (upsertError) {
     console.error('[profile] auto-provision failed:', upsertError);
@@ -77,6 +90,18 @@ export async function ensureUserProfile(
     };
   }
 
+  if (inserted) {
+    return {
+      profile: {
+        ...inserted,
+        full_name: inserted.full_name?.trim() || metadataFullName || null,
+        avatar_url: inserted.avatar_url ?? metadataAvatar,
+      },
+      error: null,
+    };
+  }
+
+  // Concurrent provision race fallback
   const { data: created, error: refetchError } = await admin
     .from('profiles')
     .select('*')
@@ -88,5 +113,39 @@ export async function ensureUserProfile(
     return { profile: null, error: 'Profil pengguna tidak ditemukan.' };
   }
 
-  return { profile: created, error: null };
+  return {
+    profile: {
+      ...created,
+      full_name: created.full_name?.trim() || metadataFullName || null,
+      avatar_url: created.avatar_url ?? metadataAvatar,
+    },
+    error: null,
+  };
 }
+
+/**
+ * Request-scoped cached profile lookup using the singleton admin client
+ * (reuses keep-alive connections and avoids duplicate profile queries).
+ */
+export const getCachedProfile = cache(async (user: User): Promise<Profile> => {
+  const { metadataAvatar, metadataFullName } = extractUserMetadata(user);
+
+  try {
+    const admin = createAdminClient();
+    const { profile } = await ensureUserProfile(admin, user);
+    if (profile) {
+      return profile;
+    }
+  } catch (error) {
+    console.error('[profile] getCachedProfile fallback triggered:', error);
+  }
+
+  return {
+    id: user.id,
+    email: user.email ?? '',
+    full_name: metadataFullName || null,
+    avatar_url: metadataAvatar,
+    credits: 2,
+    created_at: user.created_at,
+  };
+});
